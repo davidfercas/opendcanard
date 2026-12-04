@@ -14,9 +14,12 @@ public class RestRoutes {
 	private final StorageController storages;
 	private final AdminController admin;
 	private final SettingsController settings;
+	private final ExtensionsController extensions;
 
 	public RestRoutes(OpenCanardApiController controller, ConsoleController console, StorageController storages,
-			AdminController admin, SettingsController settings, AuthMiddleware authMiddleware) {
+			AdminController admin, SettingsController settings, ExtensionsController extensions,
+			AuthMiddleware authMiddleware) {
+		this.extensions = extensions;
 		this.controller = controller;
 		this.admin = admin;
 		this.settings = settings;
@@ -102,6 +105,9 @@ public class RestRoutes {
 		routes.delete("/management/roles/{name}/privileges/{privilege}", admin::revokeRolePrivilege);
 		routes.get("/management/settings", settings::list);
 		routes.put("/management/settings", settings::update);
+		routes.get("/management/extensions", extensions::list);
+		routes.put("/management/extensions/{name}", extensions::install);
+		routes.delete("/management/extensions/{name}", extensions::uninstall);
 		routes.post("/management/shutdown", controller::shutdown);
 	}
 }

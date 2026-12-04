@@ -30,7 +30,10 @@ not checked against a running instance.
 | `PUT` / `DELETE` | `/management/roles/{name}/privileges/{privilege}` | admin | Grants / revokes a privilege on a role. |
 | `GET` | `/management/settings` | admin | Lists the server-wide resource settings. See [Server settings](#server-settings). |
 | `PUT` | `/management/settings` | admin | Changes server settings. |
-| `POST` | `/management/shutdown` | admin | Stops the server process immediately. |
+| `GET` | `/management/extensions` | admin | Lists the DuckDB extensions. See [Extensions](#extensions). |
+| `PUT` | `/management/extensions/{name}` | admin | Installs an extension. |
+| `DELETE` | `/management/extensions/{name}` | admin | Uninstalls an extension (removes its file). |
+| `POST` | `/management/shutdown` | any authenticated user | Stops the server process immediately. |
 
 Error responses: `401` for missing or invalid credentials, `403` when the `admin` role is required and
 missing, `400` for invalid input, `409` when something already exists, `500` for database errors.
@@ -175,6 +178,29 @@ curl -s -X PUT http://localhost:8084/management/settings -u admin:change-me \
   accept, a number out of range, a directory the server cannot create) answers `400` and changes nothing.
 - The answer to `PUT` carries `warnings`: databases that could not take the new values while open, and take them when
   they are next opened.
+
+### Extensions
+
+```bash
+curl -s http://localhost:8084/management/extensions -u admin:change-me
+# [{"name": "tpch", "installed": false, "loaded": false, "version": null, "installPath": "",
+#   "installMode": "NOT_INSTALLED", "description": "...", "builtIn": false, "removable": false}, ...]
+
+curl -s -X PUT    http://localhost:8084/management/extensions/tpch -u admin:change-me   # INSTALL tpch
+curl -s -X DELETE http://localhost:8084/management/extensions/tpch -u admin:change-me   # remove its file
+```
+
+- The list is `duckdb_extensions()` of the metadata database: `installed` holds for every database of the server
+  (the files are in DuckDB's extension directory, `~/.duckdb/extensions` of the user running the server unless
+  `extension_directory` is set); `loaded` is for the metadata database.
+- `PUT` runs `INSTALL <name>`, which downloads the extension: `400` with DuckDB's message when it cannot (for example
+  without access to extensions.duckdb.org). Installing an installed extension does nothing.
+- `DELETE` removes `<name>.duckdb_extension` (and its `.info`) from the extension directory, since DuckDB has no
+  `UNINSTALL`. `400` for a built-in extension or a file outside the extension directory. A database that has the
+  extension loaded keeps it until it is closed.
+- Both answer the extension as the list shows it; `404` for a name DuckDB does not know.
+- Installing an extension does not load it in the users' databases: they still run `LOAD <name>` (refused once the
+  sandbox of #24 is in place).
 
 ## Notes and limitations
 
