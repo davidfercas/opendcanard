@@ -138,10 +138,15 @@ for roles that are not built in) and delete it (it is removed from the users tha
 `admin` and `user` cannot be renamed or deleted. Its **Privileges** button grants or revokes privileges for the
 role: every user with the role has them.
 
-The only privilege today is **`READ_ONLY`**: the user's database is opened with `access_mode=READ_ONLY`, so queries
-can read but never change it. It applies from the user's next connection, and the console shows
-*Personal database (read-only)* to that user. It is not applied to admins, who work on the metadata database. See
-[Privileges](authentication.md#privileges).
+There are two privileges, neither applied to admins, who work on the metadata database (see
+[Privileges](authentication.md#privileges)):
+
+- **`READ_ONLY`**: the user's database is opened with `access_mode=READ_ONLY`, so queries can read but never change
+  it. It applies from the user's next connection, and the console shows *Personal database (read-only)* to that user.
+- **`LOAD_EXTENSIONS`** (*Load extensions*): the user gets an **Extensions** button next to *Sign out*. It lists the
+  extensions an admin installed, with a **Load** checkbox: ticking one loads it in the user's database right away and
+  on every connection from then on, so it is there after every sign-in. Unticking stops loading it; DuckDB keeps it
+  loaded until the database is next opened.
 
 **DuckDB settings** sets resource limits for every user: memory limit, threads, temporary directory and its maximum
 size (for each database: every user has their own, admins share the metadata database), the query timeout, and how

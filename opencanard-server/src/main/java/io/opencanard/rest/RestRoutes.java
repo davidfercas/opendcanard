@@ -15,11 +15,13 @@ public class RestRoutes {
 	private final AdminController admin;
 	private final SettingsController settings;
 	private final ExtensionsController extensions;
+	private final UserExtensionsController userExtensions;
 
 	public RestRoutes(OpenCanardApiController controller, ConsoleController console, StorageController storages,
 			AdminController admin, SettingsController settings, ExtensionsController extensions,
-			AuthMiddleware authMiddleware) {
+			UserExtensionsController userExtensions, AuthMiddleware authMiddleware) {
 		this.extensions = extensions;
+		this.userExtensions = userExtensions;
 		this.controller = controller;
 		this.admin = admin;
 		this.settings = settings;
@@ -73,6 +75,9 @@ public class RestRoutes {
 			}
 		});
 		routes.get("/api/session", console::session);
+		routes.get("/api/extensions", userExtensions::list);
+		routes.put("/api/extensions/{name}", userExtensions::enable);
+		routes.delete("/api/extensions/{name}", userExtensions::disable);
 		routes.get("/api/catalog", console::catalog);
 		routes.get("/api/columns", console::columns);
 		routes.post("/api/query", console::query);

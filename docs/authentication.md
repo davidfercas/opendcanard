@@ -76,7 +76,7 @@ CREATE TABLE opencanard_role_privileges(  -- granted to every user with the role
 A user has a privilege when it was granted to the user or to one of its roles. Admins grant and revoke them from
 the console (the **Privileges** buttons of **Administration → Users** and **→ Roles**) or the REST API, see
 [Privileges](rest-api.md#privileges). The tables are created at startup if missing. The list of privileges is
-defined by the server (`io.opencanard.user.Privileges`); today it has one:
+defined by the server (`io.opencanard.user.Privileges`):
 
 - **`READ_ONLY`**: the user's database is opened with `access_mode=READ_ONLY`
   (`jdbc:duckdb:<file>;access_mode=READ_ONLY`), and the server checks in `duckdb_databases()` that DuckDB really
@@ -89,6 +89,16 @@ defined by the server (`io.opencanard.user.Privileges`); today it has one:
     succeeds once the user's queries started before the change have finished, and until then a new connection is
     refused (never handed out with the old mode).
   - It is **not applied to admins**: they work on the metadata database, which the server keeps open read-write.
+- **`LOAD_EXTENSIONS`** (*Load extensions*): the user gets an **Extensions** menu in the console where it chooses
+  which of the DuckDB extensions an admin installed are loaded in its database
+  ([`/api/extensions`](rest-api.md#my-extensions)). The choice is stored in `opencanard_user_extensions`, and the
+  server runs `LOAD` for each chosen extension on every connection it hands out to the user (console, Arrow Flight,
+  Flight SQL), so they are loaded from the first query after signing in or after a restart.
+  - Without the privilege (never granted, or revoked) nothing is loaded for the user, and its choices are kept for
+    when it is granted again. They are removed when the user is deleted.
+  - DuckDB cannot unload an extension: one the user stops loading, or all of them when the privilege is revoked,
+    stay loaded until the user's database is next opened.
+  - It is **not applied to admins**: they manage extensions in Administration › Extensions.
 
 ### Creating users
 

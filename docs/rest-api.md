@@ -133,7 +133,7 @@ curl -s -X PUT http://localhost:8084/management/users/david/roles -u admin:chang
 ### Privileges
 
 Privileges are granted to a user or to a role; a user has a privilege when it was granted to it or to one of its
-roles. The only one today is `READ_ONLY` (see [Privileges](authentication.md#privileges)).
+roles: `READ_ONLY` and `LOAD_EXTENSIONS` (see [Privileges](authentication.md#privileges)).
 
 ```bash
 # grant READ_ONLY to a user, then revoke it
@@ -178,6 +178,25 @@ curl -s -X PUT http://localhost:8084/management/settings -u admin:change-me \
   accept, a number out of range, a directory the server cannot create) answers `400` and changes nothing.
 - The answer to `PUT` carries `warnings`: databases that could not take the new values while open, and take them when
   they are next opened.
+
+### My extensions
+
+For a non-admin user with the privilege `LOAD_EXTENSIONS`: which installed extensions are loaded in its own database.
+Other users get `403`.
+
+```bash
+curl -s http://localhost:8084/api/extensions -u david:secret
+# {"extensions": [{"name": "tpch", "description": "...", "version": "...", "builtIn": false,
+#                  "loaded": false, "enabled": false}, ...]}
+
+curl -s -X PUT    http://localhost:8084/api/extensions/tpch -u david:secret   # LOAD now and on every connection
+curl -s -X DELETE http://localhost:8084/api/extensions/tpch -u david:secret   # stop loading it
+```
+
+- Only installed extensions are listed (see [Extensions](#extensions)); `404` for any other name, `400` for a
+  built-in one (always loaded) or when DuckDB cannot load it.
+- `enabled` extensions are loaded on every connection of the user. After `DELETE`, `loaded` stays `true` until the
+  user's database is next opened: DuckDB cannot unload an extension.
 
 ### Extensions
 
