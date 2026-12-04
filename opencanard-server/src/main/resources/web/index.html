@@ -32,6 +32,7 @@
 	<symbol id="i-users" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.8 13c.5-2.3 2.1-3.6 4.2-3.6s3.7 1.3 4.2 3.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M10.6 3.4a2.2 2.2 0 0 1 0 4.2M12 9.6c1.2.5 2 1.6 2.3 3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
 	<symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.8 8l1.6 1.6 2.9-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 	<symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+	<symbol id="i-plug" viewBox="0 0 16 16"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 	<symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.8v10.4A5.2 5.2 0 0 0 8 2.8z" fill="currentColor"/></symbol>
 </svg>
 
@@ -61,6 +62,7 @@
 				<button id="adminUsers" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-users"/></svg>Users</button>
 				<button id="adminRoles" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-shield"/></svg>Roles</button>
 				<button id="adminSettings" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-sliders"/></svg>DuckDB settings</button>
+				<button id="adminExtensions" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-plug"/></svg>Extensions</button>
 			</div>
 		</div>
 		<span id="who" class="bar-who"></span>
@@ -375,6 +377,27 @@
 			<button type="submit" class="run" id="settingsSave">Save settings</button>
 		</div>
 	</form>
+</dialog>
+
+<!-- Administration: DuckDB extensions -->
+<dialog id="extensionsDialog" class="dialog wide" aria-labelledby="extensionsTitle">
+	<div class="dialog-body">
+		<div class="dialog-head">
+			<h2 id="extensionsTitle">Extensions</h2>
+			<span id="extensionsCount" class="dialog-sub"></span>
+			<span class="bar-spacer"></span>
+			<input id="extensionsFilter" class="ext-filter" type="search" placeholder="Filter extensions" aria-label="Filter extensions" spellcheck="false" autocomplete="off">
+			<button id="extensionsRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
+		</div>
+		<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server; <b>Loaded</b> is for the metadata database, which admins use. Built-in extensions cannot be removed.</p>
+		<p id="extensionsError" class="form-error" role="alert" hidden></p>
+		<p id="extensionsNotice" class="test-result ok" role="status" hidden></p>
+		<div id="extensionsList" class="queries-list" aria-live="polite"></div>
+		<div class="dialog-actions">
+			<span class="bar-spacer"></span>
+			<button type="button" class="btn" id="extensionsClose">Close</button>
+		</div>
+	</div>
 </dialog>
 
 <script src="sql.js"></script>

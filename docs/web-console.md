@@ -149,8 +149,15 @@ many queries may run at once per user and in total. Leave a field empty to use t
 the default, which the help under each field shows. Saved values apply right away. See
 [Resource limits](configuration.md#resource-limits).
 
+**Extensions** lists every DuckDB extension (`duckdb_extensions()`) with whether it is installed and loaded, its
+version and install path, and a filter box. Tick **Installed** to install an extension (DuckDB downloads it from
+extensions.duckdb.org, so the server needs Internet access), untick it to remove its file. Installed extensions are
+shared by every database of the server; **Loaded** is for the metadata database, which admins use, and an extension
+that is loaded stays loaded until that database is closed. Built-in extensions (`core_functions`, `icu`, `json`,
+`parquet`) cannot be removed. See [Extensions](rest-api.md#extensions).
+
 Users without the admin role never see the menu, and the server refuses its calls (`/management/users`,
-`/management/roles`, `/management/settings`) with `403` whatever the client sends. See [Roles](rest-api.md#roles) and
+`/management/roles`, `/management/settings`, `/management/extensions`) with `403` whatever the client sends. See [Roles](rest-api.md#roles) and
 [Deleting a user](rest-api.md#deleting-a-user).
 
 ## Limits

@@ -124,7 +124,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog'].forEach(function (id) {
+		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog', 'extensionsDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
 		});
@@ -1675,6 +1675,110 @@
 		});
 	});
 
+	// ----- DuckDB extensions -----
+
+	var extensionsDialog = $('extensionsDialog');
+	var extensionsList = [];
+	var extensionsBusy = {};   // name -> true while an install / uninstall runs
+
+	function loadExtensions() {
+		var btn = $('extensionsRefresh');
+		var epoch = state.epoch;
+		btn.classList.add('busy');
+		return api('/management/extensions').then(function (data) {
+			if (epoch !== state.epoch) return;
+			extensionsList = data || [];
+			renderExtensions();
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			$('extensionsList').textContent = '';
+			showFormError('extensionsError', adminError(e));
+		}).then(function () { btn.classList.remove('busy'); });
+	}
+
+	function renderExtensions() {
+		var box = $('extensionsList');
+		box.textContent = '';
+		var filter = $('extensionsFilter').value.trim().toLowerCase();
+		var shown = extensionsList.filter(function (x) {
+			return !filter || x.name.toLowerCase().indexOf(filter) >= 0 || (x.description || '').toLowerCase().indexOf(filter) >= 0;
+		});
+		var installed = extensionsList.filter(function (x) { return x.installed; }).length;
+		var loaded = extensionsList.filter(function (x) { return x.loaded; }).length;
+		$('extensionsCount').textContent = plural(extensionsList.length, 'extension') + ' · ' + installed + ' installed · ' + loaded + ' loaded';
+		if (shown.length === 0) {
+			box.appendChild(el('div', { class: 'queries-empty', text: extensionsList.length ? 'No extension matches the filter.' : 'No extensions.' }));
+			return;
+		}
+		var head = el('tr');
+		[['Installed', 'w-check'], ['Extension', ''], ['Version', 'w-version'], ['Loaded', 'w-loaded'], ['Install path', 'w-path']].forEach(function (c) {
+			var th = el('th', { text: c[0] });
+			if (c[1]) th.className = c[1];
+			head.appendChild(th);
+		});
+		var tbody = el('tbody');
+		shown.forEach(function (x) {
+			var busy = !!extensionsBusy[x.name];
+			var tr = el('tr', { class: busy ? 'is-busy' : '' });
+
+			var check = el('input', { type: 'checkbox', 'aria-label': (x.installed ? 'Uninstall ' : 'Install ') + x.name });
+			check.checked = !!x.installed;
+			check.disabled = busy || x.builtIn;
+			var status = busy ? (x.installed ? 'Removing…' : 'Installing…') : x.builtIn ? 'Built in' : x.installed ? 'Yes' : 'No';
+			var label = el('label', { title: x.builtIn ? 'Built into DuckDB: it cannot be uninstalled' : '' }, [check, el('span', { text: status })]);
+			check.addEventListener('change', function () { toggleExtension(x, check.checked); });
+			tr.appendChild(el('td', { class: 'e-check' }, [label]));
+
+			var name = el('td', { class: 'e-name' }, [el('b', { text: x.name })]);
+			if (x.builtIn) name.appendChild(el('span', { class: 'q-tag', text: 'built-in' }));
+			if (x.description) name.appendChild(el('span', { class: 'desc', text: x.description }));
+			tr.appendChild(name);
+			tr.appendChild(el('td', { class: 'e-version', text: x.version || '—' }));
+			tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—' }));
+			var path = el('td', { class: 'e-path', text: x.installPath || (x.builtIn ? '(in DuckDB)' : '—') });
+			if (x.installPath) path.title = x.installPath;
+			tr.appendChild(path);
+			tbody.appendChild(tr);
+		});
+		box.appendChild(el('table', { class: 'grid queries extensions' }, [el('thead', {}, [head]), tbody]));
+	}
+
+	function toggleExtension(x, install) {
+		showFormError('extensionsError', '');
+		showNotice('extensionsNotice', '');
+		extensionsBusy[x.name] = true;
+		renderExtensions();
+		var epoch = state.epoch;
+		api('/management/extensions/' + encodeURIComponent(x.name), { method: install ? 'PUT' : 'DELETE' }).then(function (updated) {
+			if (epoch !== state.epoch) return;
+			extensionsList = extensionsList.map(function (e) { return e.name === x.name ? updated : e; });
+			var msg = install ? x.name + ' is installed.' : x.name + ' is uninstalled.';
+			if (!install && updated && updated.loaded) msg += ' It stays loaded in databases that loaded it until they are closed.';
+			showNotice('extensionsNotice', msg);
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			showFormError('extensionsError', adminError(e));
+		}).then(function () {
+			delete extensionsBusy[x.name];
+			if (epoch === state.epoch) renderExtensions();
+		});
+	}
+
+	$('adminExtensions').addEventListener('click', function () {
+		closeAdminMenu();
+		showFormError('extensionsError', '');
+		showNotice('extensionsNotice', '');
+		$('extensionsFilter').value = '';
+		$('extensionsList').textContent = '';
+		$('extensionsList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
+		extensionsDialog.showModal();
+		$('extensionsFilter').focus();
+		loadExtensions();
+	});
+	$('extensionsRefresh').addEventListener('click', loadExtensions);
+	$('extensionsFilter').addEventListener('input', renderExtensions);
+	$('extensionsClose').addEventListener('click', function () { extensionsDialog.close(); });
+
 	// ----- DuckDB settings (resource limits for every user) -----
 
 	var settingsDialog = $('settingsDialog');
@@ -1788,7 +1892,7 @@
 		});
 	});
 
-	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog, settingsDialog].forEach(function (d) {
+	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog, settingsDialog, extensionsDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 
