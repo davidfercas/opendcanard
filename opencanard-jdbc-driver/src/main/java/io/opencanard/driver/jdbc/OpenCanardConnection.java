@@ -95,9 +95,22 @@ public class OpenCanardConnection implements Connection {
 			long start = System.nanoTime();
 			newAllocator = new RootAllocator(Long.MAX_VALUE);
 			DriverDiagnostics.debug("Arrow allocator created");
-			Location location = Location.forGrpcInsecure(host, port);
-			DriverDiagnostics.debug("Building the Flight client (this loads gRPC and Netty)...");
-			FlightClient newClient = FlightClient.builder(newAllocator, location).build();
+			boolean tls = Boolean.parseBoolean(option("useEncryption", props, url));
+			Location location = tls ? Location.forGrpcTls(host, port) : Location.forGrpcInsecure(host, port);
+			DriverDiagnostics.debug("Building the Flight client (this loads gRPC and Netty), TLS={}...", tls);
+			FlightClient.Builder builder = FlightClient.builder(newAllocator, location);
+			if (tls) {
+				// default: the JVM trust store; tlsRootCerts: a PEM file with the CA (self-signed setups)
+				String rootCerts = option("tlsRootCerts", props, url);
+				if (rootCerts != null && !rootCerts.isBlank()) {
+					builder.trustedCertificates(new java.io.ByteArrayInputStream(
+							java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(rootCerts))));
+				}
+				if (Boolean.parseBoolean(option("disableCertificateVerification", props, url))) {
+					builder.verifyServer(false);
+				}
+			}
+			FlightClient newClient = builder.build();
 			this.allocator = newAllocator;
 			this.client = newClient;
 			DriverDiagnostics.debug("Flight client ready in {} ms", (System.nanoTime() - start) / 1_000_000);
@@ -113,6 +126,30 @@ public class OpenCanardConnection implements Connection {
 			}
 			throw DriverDiagnostics.connectFailure(t, host, port);
 		}
+	}
+
+	/**
+	 * A connection option: the connection property {@code name}, else {@code name=value} in the URL query
+	 * ({@code jdbc:opencanard://host:port/?useEncryption=true}), else {@code null}.
+	 */
+	static String option(String name, java.util.Properties props, String url) {
+		String value = props == null ? null : props.getProperty(name);
+		if (value != null) {
+			return value;
+		}
+		int query = url == null ? -1 : url.indexOf('?');
+		if (query < 0) {
+			return null;
+		}
+		for (String pair : url.substring(query + 1).split("&")) {
+			int eq = pair.indexOf('=');
+			String key = eq < 0 ? pair : pair.substring(0, eq);
+			if (key.equals(name)) {
+				return java.net.URLDecoder.decode(eq < 0 ? "true" : pair.substring(eq + 1),
+						java.nio.charset.StandardCharsets.UTF_8);
+			}
+		}
+		return null;
 	}
 
 	@Override
@@ -199,14 +236,13 @@ public class OpenCanardConnection implements Connection {
 
 	@Override
 	public SQLWarning getWarnings() throws SQLException {
-		// TODO Auto-generated method stub
+		// no warnings are reported
 		return null;
 	}
 
 	@Override
 	public void clearWarnings() throws SQLException {
-		// TODO Auto-generated method stub
-
+		// no warnings are reported
 	}
 
 	@Override
@@ -232,14 +268,16 @@ public class OpenCanardConnection implements Connection {
 
 	@Override
 	public void setTypeMap(Map<String, Class<?>> map) throws SQLException {
-		// TODO Auto-generated method stub
-
+		if (map != null && !map.isEmpty()) {
+			throw new SQLFeatureNotSupportedException("A custom type map is not supported by the OpenCanard JDBC driver");
+		}
 	}
 
 	@Override
 	public void setHoldability(int holdability) throws SQLException {
-		// TODO Auto-generated method stub
-
+		if (holdability != java.sql.ResultSet.CLOSE_CURSORS_AT_COMMIT) {
+			throw new SQLFeatureNotSupportedException("Holdability other than CLOSE_CURSORS_AT_COMMIT is not supported by the OpenCanard JDBC driver");
+		}
 	}
 
 	@Override
@@ -338,19 +376,17 @@ public class OpenCanardConnection implements Connection {
 
 	@Override
 	public void setClientInfo(String name, String value) throws SQLClientInfoException {
-		// TODO Auto-generated method stub
-
+		// client info is not sent to the server; ignored as JDBC allows
 	}
 
 	@Override
 	public void setClientInfo(Properties properties) throws SQLClientInfoException {
-		// TODO Auto-generated method stub
-
+		// client info is not sent to the server; ignored as JDBC allows
 	}
 
 	@Override
 	public String getClientInfo(String name) throws SQLException {
-		// TODO Auto-generated method stub
+		// client info properties are not kept
 		return null;
 	}
 
@@ -376,13 +412,12 @@ public class OpenCanardConnection implements Connection {
 
 	@Override
 	public void setNetworkTimeout(Executor executor, int milliseconds) throws SQLException {
-		// TODO Auto-generated method stub
-
+		throw new SQLFeatureNotSupportedException("setNetworkTimeout is not supported by the OpenCanard JDBC driver");
 	}
 
 	@Override
 	public int getNetworkTimeout() throws SQLException {
-		// TODO Auto-generated method stub
+		// 0: no network timeout
 		return 0;
 	}
 
