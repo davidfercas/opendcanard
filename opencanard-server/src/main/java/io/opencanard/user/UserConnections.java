@@ -45,11 +45,19 @@ public class UserConnections {
 	private final StorageService storages;
 	private final UserRepository userRepository = new UserRepository();
 	private final PrivilegeRepository privileges = new PrivilegeRepository();
+	private final UserExtensions extensions;
 
-	public UserConnections(Connection metadatadb, UserDatabases userDatabases, StorageService storages) {
+	public UserConnections(Connection metadatadb, UserDatabases userDatabases, StorageService storages)
+			throws SQLException {
 		this.metadatadb = metadatadb;
 		this.userDatabases = userDatabases;
 		this.storages = storages;
+		this.extensions = new UserExtensions(metadatadb);
+	}
+
+	/** The extensions users with {@link Privileges#LOAD_EXTENSIONS} chose to load. */
+	public UserExtensions extensions() {
+		return extensions;
 	}
 
 	/** A new connection to the database of the login. The caller must close it. */
@@ -85,6 +93,13 @@ public class UserConnections {
 			throw new NoDatabaseException("No database is registered for '" + login + "' in opencanard_databases");
 		}
 		logger.debug("'{}' uses its registered database{}", login, readOnly ? " (read-only)" : "");
+		try {
+			// the extensions the user enabled (privilege LOAD_EXTENSIONS), on every connection: after a login or a
+			// restart they are there before the first query
+			extensions.loadInto(personal, login);
+		} catch (SQLException e) {
+			logger.warn("Cannot load the extensions of '{}': {}", login, e.getMessage());
+		}
 		return personal;
 	}
 

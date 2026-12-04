@@ -124,7 +124,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog', 'extensionsDialog'].forEach(function (id) {
+		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog', 'extensionsDialog', 'myExtDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
 		});
@@ -140,6 +140,7 @@
 		$('historyList').textContent = '';
 		closeAdminMenu();
 		$('adminMenu').hidden = true;
+		$('myExtBtn').hidden = true;
 		$('usersList').textContent = '';
 		$('rolesList').textContent = '';
 		state.users = [];
@@ -196,6 +197,7 @@
 			$('app').hidden = false;
 			$('who').textContent = session.username + (session.admin ? ' (admin)' : '');
 			$('adminMenu').hidden = !session.admin; // the server checks the role again on every call
+			$('myExtBtn').hidden = session.admin || !session.loadExtensions; // privilege LOAD_EXTENSIONS
 			$('connLabel').textContent = session.admin ? 'Metadata database' : session.readOnly ? 'Personal database (read-only)' : 'Personal database';
 			$('sql').focus();
 			loadStorages();
@@ -1675,6 +1677,95 @@
 		});
 	});
 
+	// ----- My extensions (privilege LOAD_EXTENSIONS): loaded in the user's database on every connection -----
+
+	var myExtDialog = $('myExtDialog');
+	var myExtList = [];
+	var myExtBusy = {};
+
+	function loadMyExtensions() {
+		var btn = $('myExtRefresh');
+		var epoch = state.epoch;
+		btn.classList.add('busy');
+		return api('/api/extensions').then(function (data) {
+			if (epoch !== state.epoch) return;
+			myExtList = (data && data.extensions) || [];
+			renderMyExtensions();
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			$('myExtList').textContent = '';
+			showFormError('myExtError', e.message);
+		}).then(function () { btn.classList.remove('busy'); });
+	}
+
+	function renderMyExtensions() {
+		var list = $('myExtList');
+		list.textContent = '';
+		var on = myExtList.filter(function (x) { return x.enabled && !x.builtIn; }).length;
+		$('myExtCount').textContent = plural(myExtList.length, 'installed extension') + ' · ' + on + ' loaded at sign-in';
+		if (myExtList.length === 0) {
+			list.appendChild(el('div', { class: 'queries-empty', text: 'No extension is installed yet. Ask an admin to install the ones you need.' }));
+			return;
+		}
+		var head = el('tr');
+		[['Load', 'w-check'], ['Extension', ''], ['Version', 'w-version'], ['Now', 'w-loaded']].forEach(function (c) {
+			var th = el('th', { text: c[0] });
+			if (c[1]) th.className = c[1];
+			head.appendChild(th);
+		});
+		var tbody = el('tbody');
+		myExtList.forEach(function (x) {
+			var busy = !!myExtBusy[x.name];
+			var tr = el('tr', { class: busy ? 'is-busy' : '' });
+			var check = el('input', { type: 'checkbox', 'aria-label': (x.enabled ? 'Stop loading ' : 'Load ') + x.name });
+			check.checked = !!x.enabled;
+			check.disabled = busy || x.builtIn;
+			var status = busy ? (x.enabled ? 'Removing…' : 'Loading…') : x.builtIn ? 'Always' : x.enabled ? 'Yes' : 'No';
+			check.addEventListener('change', function () { toggleMyExtension(x, check.checked); });
+			tr.appendChild(el('td', { class: 'e-check' }, [el('label', { title: x.builtIn ? 'Built into DuckDB: always loaded' : '' }, [check, el('span', { text: status })])]));
+			var name = el('td', { class: 'e-name' }, [el('b', { text: x.name })]);
+			if (x.builtIn) name.appendChild(el('span', { class: 'q-tag', text: 'built-in' }));
+			if (x.description) name.appendChild(el('span', { class: 'desc', text: x.description }));
+			tr.appendChild(name);
+			tr.appendChild(el('td', { class: 'e-version', text: x.version || '—' }));
+			tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—', title: x.loaded && !x.enabled ? 'Stays loaded until your database is next opened' : '' }));
+			tbody.appendChild(tr);
+		});
+		list.appendChild(el('table', { class: 'grid queries extensions' }, [el('thead', {}, [head]), tbody]));
+	}
+
+	function toggleMyExtension(x, load) {
+		showFormError('myExtError', '');
+		showNotice('myExtNotice', '');
+		myExtBusy[x.name] = true;
+		renderMyExtensions();
+		var epoch = state.epoch;
+		api('/api/extensions/' + encodeURIComponent(x.name), { method: load ? 'PUT' : 'DELETE' }).then(function (updated) {
+			if (epoch !== state.epoch) return;
+			myExtList = myExtList.map(function (e) { return e.name === x.name ? updated : e; });
+			showNotice('myExtNotice', load
+				? x.name + ' is loaded, and will be every time you sign in.'
+				: x.name + ' will not be loaded any more.' + (updated && updated.loaded ? ' It stays loaded until your database is next opened.' : ''));
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			showFormError('myExtError', e.message);
+		}).then(function () {
+			delete myExtBusy[x.name];
+			if (epoch === state.epoch) renderMyExtensions();
+		});
+	}
+
+	$('myExtBtn').addEventListener('click', function () {
+		showFormError('myExtError', '');
+		showNotice('myExtNotice', '');
+		$('myExtList').textContent = '';
+		$('myExtList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
+		myExtDialog.showModal();
+		loadMyExtensions();
+	});
+	$('myExtRefresh').addEventListener('click', loadMyExtensions);
+	$('myExtClose').addEventListener('click', function () { myExtDialog.close(); });
+
 	// ----- DuckDB extensions -----
 
 	var extensionsDialog = $('extensionsDialog');
@@ -1892,7 +1983,7 @@
 		});
 	});
 
-	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog, settingsDialog, extensionsDialog].forEach(function (d) {
+	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog, settingsDialog, extensionsDialog, myExtDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 

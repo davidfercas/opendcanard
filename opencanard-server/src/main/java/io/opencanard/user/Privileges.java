@@ -36,9 +36,19 @@ public final class Privileges {
 	 */
 	public static final String READ_ONLY = "READ_ONLY";
 
+	/**
+	 * The user chooses, in the console's Extensions menu, which installed DuckDB extensions are loaded in its database;
+	 * they are loaded on every connection (see {@link UserExtensions}). Not applied to admins, who work on the metadata
+	 * database and manage extensions in Administration &gt; Extensions.
+	 */
+	public static final String LOAD_EXTENSIONS = "LOAD_EXTENSIONS";
+
 	public static final List<Privilege> ALL = List.of(new Privilege(READ_ONLY,
 			"Read-only access: the user's database is opened with access_mode=READ_ONLY, so queries cannot change it. "
-					+ "Not applied to admins, who work on the metadata database."));
+					+ "Not applied to admins, who work on the metadata database."),
+			new Privilege(LOAD_EXTENSIONS,
+					"Load extensions: the user chooses, in the console's Extensions menu, which installed DuckDB "
+							+ "extensions are loaded in its database, on every connection. Not applied to admins."));
 
 	private Privileges() {
 	}
