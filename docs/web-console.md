@@ -143,14 +143,22 @@ can read but never change it. It applies from the user's next connection, and th
 *Personal database (read-only)* to that user. It is not applied to admins, who work on the metadata database. See
 [Privileges](authentication.md#privileges).
 
+**DuckDB settings** sets resource limits for every user: memory limit, threads, temporary directory and its maximum
+size (for each database: every user has their own, admins share the metadata database), the query timeout, and how
+many queries may run at once per user and in total. Leave a field empty to use the value of `opencanard.properties` or
+the default, which the help under each field shows. Saved values apply right away. See
+[Resource limits](configuration.md#resource-limits).
+
 Users without the admin role never see the menu, and the server refuses its calls (`/management/users`,
-`/management/roles`) with `403` whatever the client sends. See [Roles](rest-api.md#roles) and
+`/management/roles`, `/management/settings`) with `403` whatever the client sends. See [Roles](rest-api.md#roles) and
 [Deleting a user](rest-api.md#deleting-a-user).
 
 ## Limits
 
 - At most 1,000 rows come back by default. The **Row limit** list raises it to 100,000. Longer text is cut
   at 100,000 characters per cell; `BIGINT` values beyond 2^53 and `DECIMAL` values are sent as text so no digit is lost.
+- An admin can set a query timeout and a maximum number of queries running at once (**Administration › DuckDB
+  settings**). A query over the timeout is cancelled with a message that says so; one over the limit is refused.
 - Killing interrupts DuckDB, which stops at its next check. That is almost immediate for scans and joins,
   but a slow S3 request already in progress can finish first.
 - Arrow Flight runs each `SELECT` twice (once to get the schema, once to stream it), so a Flight query can

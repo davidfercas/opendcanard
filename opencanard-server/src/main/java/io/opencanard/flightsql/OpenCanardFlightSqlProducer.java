@@ -90,6 +90,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 
 import io.opencanard.console.SqlSplitter;
+import io.opencanard.query.QueryLimitException;
 import io.opencanard.query.RunningQueries;
 import io.opencanard.user.UserConnections;
 import io.opencanard.util.DuckDBArrowUtil;
@@ -267,7 +268,15 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 	 */
 	private FlightInfo execute(String login, Connection conn, boolean ownsConnection, String sql,
 			FlightDescriptor descriptor) {
-		RunningQueries.Query query = runningQueries.start(login, RunningQueries.Source.FLIGHT_SQL, sql, null);
+		RunningQueries.Query query;
+		try {
+			query = runningQueries.start(login, RunningQueries.Source.FLIGHT_SQL, sql, null);
+		} catch (QueryLimitException e) {
+			if (ownsConnection) {
+				closeQuietly(conn);
+			}
+			throw status(e, null);
+		}
 		Statement stmt = null;
 		boolean kept = false;
 		try {
@@ -372,7 +381,13 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 			if (p.ps == null) {
 				return execute(p.login, p.conn, false, p.sql, descriptor);
 			}
-			RunningQueries.Query query = runningQueries.start(p.login, RunningQueries.Source.FLIGHT_SQL, p.sql, null);
+			RunningQueries.Query query;
+			try {
+				query = runningQueries.start(p.login, RunningQueries.Source.FLIGHT_SQL, p.sql, null);
+			} catch (QueryLimitException e) {
+				p.touch();
+				throw status(e, null);
+			}
 			boolean kept = false;
 			try {
 				query.attach(p.ps);
@@ -1004,6 +1019,9 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 	static FlightRuntimeException status(Exception e, RunningQueries.Query query) {
 		if (e instanceof FlightRuntimeException) {
 			return (FlightRuntimeException) e;
+		}
+		if (e instanceof QueryLimitException) {
+			return CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException();
 		}
 		if (query != null && query.isCancelled()) {
 			return CallStatus.CANCELLED.withDescription(query.cancelledException().getMessage()).toRuntimeException();

@@ -9,6 +9,7 @@ import io.javalin.Javalin;
 import io.javalin.openapi.plugin.OpenApiPlugin;
 import io.javalin.openapi.plugin.swagger.SwaggerPlugin;
 import io.opencanard.query.RunningQueries;
+import io.opencanard.settings.ServerSettings;
 import io.opencanard.storage.StorageService;
 import io.opencanard.user.UserConnections;
 import io.opencanard.user.UserService;
@@ -27,14 +28,14 @@ public class RestApiServer implements AutoCloseable {
 	private final int port;
 
 	public RestApiServer(Connection duckdb, Connection metadatadb, UserService userService, UserConnections userConnections,
-			StorageService storageService, RunningQueries runningQueries, int port) {
+			StorageService storageService, RunningQueries runningQueries, ServerSettings settings, int port) {
 		this.port = port;
 
 		OpenCanardApiController controller = new OpenCanardApiController(duckdb, metadatadb, userService);
 		RestRoutes routes = new RestRoutes(controller, new ConsoleController(userConnections, runningQueries,
 				io.opencanard.conf.Config.getInt("console.history.size", ConsoleController.DEFAULT_HISTORY_SIZE)),
 				new StorageController(storageService, userConnections), new AdminController(metadatadb, userService),
-				new AuthMiddleware(controller));
+				new SettingsController(settings), new AuthMiddleware(controller));
 
 		this.app = Javalin.create(config -> {
 			config.registerPlugin(new OpenApiPlugin(openapi -> {

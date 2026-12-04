@@ -4,17 +4,21 @@ import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBConnection;
+
+import io.opencanard.settings.ServerSettings;
 
 /**
  * Manages the personal DuckDB files of the users, stored in {@code <dir>} and listed in the table
@@ -28,6 +32,11 @@ import org.duckdb.DuckDBConnection;
  * </ul>
  * A database file is never created by {@link #connect}: DuckDB creates a file just by connecting to a
  * path, so existence is checked first.
+ * <p>
+ * The DuckDB settings of {@link ServerSettings} (memory limit, threads, temporary directory) are run on every
+ * database when it is opened, and on every open database when an admin changes them ({@link #applySettings}). A
+ * database that refuses the change (for example because its configuration is locked) is marked stale and opened again,
+ * with the new settings, on its next {@link #connect}.
  */
 public class UserDatabases implements AutoCloseable {
 
@@ -40,12 +49,53 @@ public class UserDatabases implements AutoCloseable {
 	private final Map<String, DuckDBConnection> open = new HashMap<>();
 	/** The access mode each entry of {@link #open} was opened with (true: {@code access_mode=READ_ONLY}). */
 	private final Map<String, Boolean> openReadOnly = new HashMap<>();
+	/** Entries of {@link #open} that could not take the latest settings: reopened on their next connect. */
+	private final java.util.Set<String> stale = new java.util.HashSet<>();
+	private volatile ServerSettings settings;
 
 	public UserDatabases(Path dir, Connection metadatadb) throws IOException {
 		this.metadatadb = metadatadb;
 		this.dir = dir.toAbsolutePath().normalize();
 		Files.createDirectories(this.dir);
 		logger.info("[user-db] user databases are stored in {}", this.dir);
+	}
+
+	/** The resource settings to run on every database (none: DuckDB's defaults). */
+	public void setSettings(ServerSettings settings) {
+		this.settings = settings;
+	}
+
+	/**
+	 * Runs the current settings on every open database. A database that refuses them is reopened, with the new
+	 * settings, the next time a connection to it is asked for.
+	 *
+	 * @param problems receives one line per database that could not take the new settings now
+	 */
+	public synchronized void applySettings(List<String> problems) {
+		ServerSettings s = settings;
+		if (s == null) {
+			return;
+		}
+		for (Map.Entry<String, DuckDBConnection> entry : open.entrySet()) {
+			Path file = Paths.get(entry.getKey());
+			try {
+				s.applyTo(entry.getValue(), instanceName(file));
+				stale.remove(entry.getKey());
+			} catch (SQLException e) {
+				stale.add(entry.getKey());
+				logger.warn("[user-db] {} keeps its old settings until it is opened again: {}", file.getFileName(),
+						e.getMessage());
+				problems.add(file.getFileName() + " takes the new settings the next time it is opened ("
+						+ e.getMessage() + ")");
+			}
+		}
+		logger.info("[user-db] settings applied to {} open database(s), {} to reopen", open.size(), stale.size());
+	}
+
+	/** The name of a database for its temp subfolder and the logs: the file name without {@code .duckdb}. */
+	static String instanceName(Path file) {
+		String name = file.getFileName().toString();
+		return name.endsWith(".duckdb") ? name.substring(0, name.length() - ".duckdb".length()) : name;
 	}
 
 	public Path databaseFile(String username) {
@@ -99,6 +149,7 @@ public class UserDatabases implements AutoCloseable {
 		Path file = databaseFile(username);
 		DuckDBConnection base = open.remove(file.toString());
 		openReadOnly.remove(file.toString());
+		stale.remove(file.toString());
 		if (base != null) {
 			base.close();
 		}
@@ -122,6 +173,7 @@ public class UserDatabases implements AutoCloseable {
 		}
 		DuckDBConnection base = open.remove(file.toString());
 		openReadOnly.remove(file.toString());
+		stale.remove(file.toString());
 		if (base != null) {
 			try {
 				base.close();
@@ -174,11 +226,17 @@ public class UserDatabases implements AutoCloseable {
 		String key = file.toString();
 		synchronized (this) {
 			base = open.get(key);
-			if (base != null && openReadOnly.getOrDefault(key, false) != readOnly) {
-				logger.info("[user-db] access mode of {} changes to {}, reopening it", file,
-						readOnly ? "READ_ONLY" : "READ_WRITE");
+			boolean modeChanges = base != null && openReadOnly.getOrDefault(key, false) != readOnly;
+			if (base != null && (modeChanges || stale.contains(key))) {
+				if (modeChanges) {
+					logger.info("[user-db] access mode of {} changes to {}, reopening it", file,
+							readOnly ? "READ_ONLY" : "READ_WRITE");
+				} else {
+					logger.info("[user-db] {} reopens to take the new settings", file);
+				}
 				open.remove(key);
 				openReadOnly.remove(key);
+				stale.remove(key);
 				try {
 					base.close();
 				} catch (SQLException e) {
@@ -196,8 +254,8 @@ public class UserDatabases implements AutoCloseable {
 				} catch (SQLException e) {
 					throw new SQLException("The database '" + entry.getDatabaseName() + "' of '" + login
 							+ "' cannot be opened " + (readOnly ? "read-only" : "read-write")
-							+ ". If its access mode was just changed, queries started before still hold it: try again "
-							+ "when they finish (" + e.getMessage() + ")", e);
+							+ ". If its access mode or the server settings were just changed, queries started before "
+							+ "still hold it: try again when they finish (" + e.getMessage() + ")", e);
 				}
 				open.put(key, base);
 				openReadOnly.put(key, readOnly);
@@ -315,6 +373,15 @@ public class UserDatabases implements AutoCloseable {
 			logger.warn("[user-db] DuckDB arrow extension not available for '{}' ({}); not needed", username,
 					e.getMessage());
 		}
+		ServerSettings s = settings;
+		if (s != null) {
+			try {
+				s.applyTo(conn, instanceName(file));
+			} catch (SQLException e) {
+				// the values were checked when they were saved: report it, but do not lock the user out
+				logger.error("[user-db] the server settings could not be applied to {}: {}", file, e.getMessage());
+			}
+		}
 		logger.info("[user-db] opened the database of '{}' ({}): {}", username, readOnly ? "READ_ONLY" : "READ_WRITE",
 				file);
 		return conn;
@@ -331,6 +398,7 @@ public class UserDatabases implements AutoCloseable {
 		}
 		open.clear();
 		openReadOnly.clear();
+		stale.clear();
 		logger.info("[user-db] all user databases closed");
 	}
 

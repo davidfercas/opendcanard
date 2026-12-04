@@ -39,6 +39,7 @@ import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.duckdb.DuckDBConnection;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 
@@ -58,7 +59,9 @@ import io.opencanard.user.RoleService;
 import io.opencanard.user.PrivilegeRepository;
 import io.opencanard.user.UserRepository;
 import io.opencanard.user.UserService;
+import io.opencanard.query.QueryLimitException;
 import io.opencanard.query.RunningQueries;
+import io.opencanard.settings.ServerSettings;
 import io.opencanard.util.DuckDBArrowUtil;
 
 public class OpenCanardServer implements FlightProducer, AutoCloseable {
@@ -73,6 +76,8 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 	private final UserConnections userConnections;
 	// Queries running now, from Flight and the web console, so they can be listed and cancelled
 	private final RunningQueries runningQueries = new RunningQueries();
+	// Resource settings an admin changes from the console (memory, threads, query limits...), for every user (#27)
+	private final ServerSettings settings;
 	// Arrow Flight SQL requests (ADBC, Flight SQL JDBC/ODBC drivers) go here; raw SQL commands stay in this class
 	private final OpenCanardFlightSqlProducer flightSql;
 	
@@ -200,6 +205,10 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		// REST API (Javalin): all endpoints live in the io.opencanard.rest package
 		this.userDatabases = new UserDatabases(Paths.get(DATA_DIR, "users"), this.metadatadb);
 		this.userDatabases.reconcile();
+		this.settings = new ServerSettings(this.metadatadb, Config::get, Paths.get(DATA_DIR));
+		this.userDatabases.setSettings(this.settings);
+		applyServerSettings(new java.util.ArrayList<>());
+		this.settings.addListener(this::applyServerSettings);
 		UserService userService = new UserService(this.metadatadb, this.userDatabases, ADMIN_USER);
 		StorageService storageService;
 		try {
@@ -230,7 +239,25 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		this.flightSql = new OpenCanardFlightSqlProducer(this.userConnections, this.runningQueries, this.allocator,
 				serverVersion());
 		this.restApi = new RestApiServer(this.duckdb, this.metadatadb, userService, this.userConnections,
-				storageService, this.runningQueries, Config.getInt("opencanard.rest.port"));
+				storageService, this.runningQueries, this.settings, Config.getInt("opencanard.rest.port"));
+	}
+
+	/**
+	 * Puts the current {@link ServerSettings} in force: the query limits, the DuckDB settings of the metadata database
+	 * (which admins query) and of every open user database. Runs at startup and after every change.
+	 *
+	 * @param problems receives what could not be applied right away
+	 */
+	private void applyServerSettings(java.util.List<String> problems) {
+		ServerSettings.QueryLimits limits = settings.queryLimits();
+		runningQueries.setLimits(limits.timeoutSeconds(), limits.maxPerUser(), limits.maxTotal());
+		try (Connection c = ((DuckDBConnection) this.metadatadb).duplicate()) {
+			settings.applyTo(c, "metadata");
+		} catch (SQLException e) {
+			logger.error("[settings] cannot apply the DuckDB settings to the metadata database: {}", e.getMessage());
+			problems.add("The metadata database (used by admins) keeps its previous settings: " + e.getMessage());
+		}
+		userDatabases.applySettings(problems);
 	}
 
 	/**
@@ -498,6 +525,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		this.server.close();
 		this.flightSql.close();
 		this.userDatabases.close();
+		this.runningQueries.close();
 		this.duckdb.close();
 		this.restApi.stop();
 		logger.info("OpenCanard Server stopped");
@@ -579,6 +607,9 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 			if (isCancelled(e)) {
 				throw CallStatus.CANCELLED.withDescription(e.getMessage()).toRuntimeException();
 			}
+			if (e instanceof QueryLimitException) {
+				throw CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException();
+			}
 			logger.error(e);
 			throw CallStatus.INTERNAL.withCause(e).withDescription(e.getMessage()).toRuntimeException();
 		}
@@ -602,6 +633,10 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		} catch (Exception e) {
 			if (isCancelled(e)) {
 				listener.error(CallStatus.CANCELLED.withDescription(e.getMessage()).toRuntimeException());
+				return;
+			}
+			if (e instanceof QueryLimitException) {
+				listener.error(CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException());
 				return;
 			}
 			logger.error(e);

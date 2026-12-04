@@ -124,7 +124,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog'].forEach(function (id) {
+		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
 		});
@@ -1675,7 +1675,120 @@
 		});
 	});
 
-	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog].forEach(function (d) {
+	// ----- DuckDB settings (resource limits for every user) -----
+
+	var settingsDialog = $('settingsDialog');
+	var settingsList = [];   // as last loaded from the server
+
+	var SETTING_GROUPS = {
+		DuckDB: 'DuckDB — each database',
+		Queries: 'Queries — every user'
+	};
+
+	function settingHelp(s) {
+		var parts = [s.description];
+		if (s.source === 'properties') parts.push('Now ' + s.propertyValue + ' (' + s.property + ' in opencanard.properties).');
+		else if (s.propertyValue) parts.push('Empty: ' + s.propertyValue + ' (' + s.property + ' in opencanard.properties).');
+		else parts.push('Default: ' + s['default'] + '.');
+		if (s.source === 'console' && s.updatedBy) {
+			parts.push('Set by ' + s.updatedBy + (s.updatedAt ? ' on ' + s.updatedAt.slice(0, 16) : '') + '.');
+		}
+		return parts.join(' ');
+	}
+
+	function renderSettings() {
+		var box = $('setFields');
+		box.textContent = '';
+		var groups = {};
+		settingsList.forEach(function (s) {
+			if (!groups[s.group]) {
+				var fs = el('fieldset', { class: 'settings-group' }, [el('legend', { text: SETTING_GROUPS[s.group] || s.group })]);
+				groups[s.group] = el('div', { class: 'fields' });
+				fs.appendChild(groups[s.group]);
+				box.appendChild(fs);
+			}
+			var id = 'set_' + s.name;
+			var input = el('input', { id: id, name: s.name, spellcheck: 'false', autocomplete: 'off' });
+			if (s.kind === 'INTEGER') {
+				input.type = 'number';
+				input.step = '1';
+				input.min = String(s.min);
+				input.max = String(s.max);
+				input.inputMode = 'numeric';
+			}
+			input.value = s.value == null ? '' : s.value;
+			input.placeholder = s.propertyValue || s['default'];
+			var label = el('label', { for: id, text: s.label });
+			if (s.source === 'console') label.appendChild(el('span', { class: 'q-tag', text: 'set' }));
+			var help = el('span', { class: 'help', id: id + '_help', text: settingHelp(s) });
+			input.setAttribute('aria-describedby', id + '_help');
+			groups[s.group].appendChild(el('div', { class: 'field' + (s.kind === 'PATH' ? ' span2' : '') }, [label, input, help]));
+		});
+	}
+
+	function loadSettings() {
+		var epoch = state.epoch;
+		return api('/management/settings').then(function (data) {
+			if (epoch !== state.epoch) return;
+			settingsList = (data && data.settings) || [];
+			renderSettings();
+			$('settingsSave').disabled = false;
+			var first = $('setFields').querySelector('input');
+			if (first) first.focus();
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			$('setFields').textContent = '';
+			showFormError('settingsError', adminError(e));
+		});
+	}
+
+	$('adminSettings').addEventListener('click', function () {
+		closeAdminMenu();
+		showFormError('settingsError', '');
+		showNotice('settingsNotice', '');
+		$('settingsSave').disabled = true;
+		$('setFields').textContent = '';
+		$('setFields').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
+		settingsDialog.showModal();
+		loadSettings();
+	});
+	$('settingsCancel').addEventListener('click', function () { settingsDialog.close(); });
+
+	$('settingsForm').addEventListener('submit', function (event) {
+		event.preventDefault();
+		showFormError('settingsError', '');
+		showNotice('settingsNotice', '');
+		var values = {};
+		var changed = 0;
+		settingsList.forEach(function (s) {
+			var input = $('set_' + s.name);
+			if (!input) return;
+			var now = input.value.trim();
+			if (now !== (s.value == null ? '' : String(s.value))) {
+				values[s.name] = now;
+				changed++;
+			}
+		});
+		if (changed === 0) {
+			showNotice('settingsNotice', 'Nothing to save: no setting was changed.');
+			return;
+		}
+		var save = $('settingsSave');
+		save.disabled = true;
+		api('/management/settings', { method: 'PUT', body: { values: values } }).then(function (data) {
+			settingsList = (data && data.settings) || settingsList;
+			renderSettings();
+			var warnings = (data && data.warnings) || [];
+			showNotice('settingsNotice', 'Saved ' + plural(changed, 'setting') + '. They apply now to every open database and to the next queries.'
+				+ (warnings.length ? ' ' + warnings.join(' ') : ''));
+			save.disabled = false;
+		}, function (e) {
+			showFormError('settingsError', adminError(e));
+			save.disabled = false;
+		});
+	});
+
+	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog, settingsDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 

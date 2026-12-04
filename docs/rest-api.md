@@ -28,6 +28,8 @@ not checked against a running instance.
 | `GET` | `/management/privileges` | admin | Lists the privileges that can be granted: `name`, `description`. See [Privileges](#privileges). |
 | `PUT` / `DELETE` | `/management/users/{username}/privileges/{privilege}` | admin | Grants / revokes a privilege on a user. |
 | `PUT` / `DELETE` | `/management/roles/{name}/privileges/{privilege}` | admin | Grants / revokes a privilege on a role. |
+| `GET` | `/management/settings` | admin | Lists the server-wide resource settings. See [Server settings](#server-settings). |
+| `PUT` | `/management/settings` | admin | Changes server settings. |
 | `POST` | `/management/shutdown` | any authenticated user | Stops the server process immediately. |
 
 Error responses: `401` for missing or invalid credentials, `403` when the `admin` role is required and
@@ -145,6 +147,34 @@ curl -s -X PUT    http://localhost:8084/management/roles/analyst/privileges/READ
   from the role (or the role from the user).
 - Renaming a role keeps its privileges; deleting a role or a user removes its grants.
 - `GET /api/session` tells the caller whether its database is read-only (`readOnly`).
+
+### Server settings
+
+Resource limits for every user: DuckDB memory, threads and temporary directory of each database, the query timeout
+and the number of queries that may run at once. See [Resource limits](configuration.md#resource-limits).
+
+```bash
+curl -s http://localhost:8084/management/settings -u admin:change-me
+# {"settings": [{"name": "memory_limit", "group": "DuckDB", "value": null, "effective": "", "source": "default",
+#                "default": "80% of the RAM", ...}, ...]}
+
+# 4 GB and 4 threads per database, queries stop after 10 minutes, at most 3 at once per user
+curl -s -X PUT http://localhost:8084/management/settings -u admin:change-me \
+     -H 'Content-Type: application/json' \
+     -d '{"values": {"memory_limit": "4GB", "threads": 4, "query_timeout_seconds": 600, "max_queries_per_user": 3}}'
+
+# back to opencanard.properties or the default
+curl -s -X PUT http://localhost:8084/management/settings -u admin:change-me \
+     -H 'Content-Type: application/json' -d '{"values": {"memory_limit": ""}}'
+```
+
+- Each setting comes back with `value` (set from the console, or `null`), `effective` (in force; `""` means the
+  default), `source` (`console`, `properties` or `default`), `property` / `propertyValue` (its key in
+  `opencanard.properties`), `default`, and for numbers `min` / `max`.
+- All values are checked before anything is saved; one invalid value (an unknown setting, a size DuckDB does not
+  accept, a number out of range, a directory the server cannot create) answers `400` and changes nothing.
+- The answer to `PUT` carries `warnings`: databases that could not take the new values while open, and take them when
+  they are next opened.
 
 ## Notes and limitations
 

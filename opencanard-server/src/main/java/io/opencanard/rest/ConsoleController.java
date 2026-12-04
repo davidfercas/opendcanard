@@ -19,6 +19,7 @@ import io.javalin.openapi.OpenApiResponse;
 import io.javalin.openapi.OpenApiSecurity;
 import io.opencanard.console.CatalogReader;
 import io.opencanard.console.QueryRunner;
+import io.opencanard.query.QueryLimitException;
 import io.opencanard.query.RunningQueries;
 import io.opencanard.user.UserConnections;
 
@@ -188,6 +189,9 @@ public class ConsoleController {
 			action.run(conn);
 		} catch (UserConnections.NoDatabaseException e) {
 			error(ctx, 403, e.getMessage());
+		} catch (QueryLimitException e) {
+			// too many queries running (limits set by an admin): try again later
+			error(ctx, 429, e.getMessage());
 		} catch (SQLException e) {
 			logger.info("Console request of '{}' failed: {}", login, e.getMessage());
 			if ("57014".equals(e.getSQLState())) {

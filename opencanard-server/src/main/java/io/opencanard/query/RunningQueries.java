@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 import org.apache.logging.log4j.LogManager;
@@ -25,8 +28,12 @@ import org.apache.logging.log4j.Logger;
  * on its own duplicated connection, so the interrupt never reaches another query.
  * <p>
  * Visibility: an admin sees and can cancel every query; any other user only their own.
+ * <p>
+ * Limits set by an admin ({@link #setLimits}, from {@link io.opencanard.settings.ServerSettings}): a query that runs
+ * longer than the timeout is cancelled by a watchdog that checks every second, and {@link #start} refuses a query with
+ * {@link QueryLimitException} when its user, or the server, already runs the maximum number of queries.
  */
-public class RunningQueries {
+public class RunningQueries implements AutoCloseable {
 
 	private static final Logger logger = LogManager.getLogger(RunningQueries.class);
 
@@ -67,6 +74,8 @@ public class RunningQueries {
 		private Statement current;
 		private boolean finished;
 		private String cancelledBy;
+		/** The time limit, in seconds, the query was cancelled for; 0 when it was not cancelled by the timeout. */
+		private long timedOutAfter;
 
 		private Query(String id, String login, Source source, String sql) {
 			this.id = id;
@@ -112,6 +121,10 @@ public class RunningQueries {
 
 		/** The error to report for a query that was cancelled. */
 		public synchronized SQLException cancelledException() {
+			if (timedOutAfter > 0) {
+				return new SQLException("The query was cancelled: it ran longer than the time limit of " + timedOutAfter
+						+ " seconds set by an administrator.", "57014");
+			}
 			String by = cancelledBy == null || cancelledBy.equals(login) ? "" : " by " + cancelledBy;
 			return new SQLException("The query was cancelled" + by + ".", "57014");
 		}
@@ -141,6 +154,15 @@ public class RunningQueries {
 			return true;
 		}
 
+		/** Cancels the query because it ran longer than {@code seconds}; false if it ended or was cancelled already. */
+		private synchronized boolean timeOut(long seconds) {
+			if (finished || cancelledBy != null) {
+				return false;
+			}
+			timedOutAfter = seconds;
+			return cancel("timeout");
+		}
+
 		private synchronized void markFinished() {
 			finished = true;
 			current = null;
@@ -161,12 +183,68 @@ public class RunningQueries {
 
 	private final Map<String, Query> running = new ConcurrentHashMap<>();
 
+	/** 0: no limit. Changed by {@link #setLimits}; read without locking. */
+	private volatile long timeoutSeconds;
+	private volatile long maxPerUser;
+	private volatile long maxTotal;
+
+	private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
+		Thread t = new Thread(r, "opencanard-query-timeout");
+		t.setDaemon(true);
+		return t;
+	});
+
+	public RunningQueries() {
+		watchdog.scheduleWithFixedDelay(this::enforceTimeout, 1, 1, TimeUnit.SECONDS);
+	}
+
+	/**
+	 * The limits set by an admin; 0 means no limit. They apply to queries that start from now on, and the timeout
+	 * also to the ones already running.
+	 */
+	public void setLimits(long timeoutSeconds, long maxPerUser, long maxTotal) {
+		this.timeoutSeconds = Math.max(0, timeoutSeconds);
+		this.maxPerUser = Math.max(0, maxPerUser);
+		this.maxTotal = Math.max(0, maxTotal);
+		logger.info("[queries] limits: timeout {} s, {} per user, {} in total (0: no limit)", this.timeoutSeconds,
+				this.maxPerUser, this.maxTotal);
+	}
+
+	/** Cancels the queries that have run longer than the timeout. Runs every second on the watchdog thread. */
+	void enforceTimeout() {
+		long limit = timeoutSeconds;
+		if (limit <= 0) {
+			return;
+		}
+		try {
+			Instant deadline = Instant.now().minusSeconds(limit);
+			for (Query q : running.values()) {
+				if (q.started.isBefore(deadline) && q.timeOut(limit)) {
+					logger.info("[queries] query {} of '{}' cancelled after {} s (time limit)", q.getId(), q.getLogin(),
+							limit);
+				}
+			}
+		} catch (RuntimeException e) {
+			// never let the scheduled task die
+			logger.error("[queries] the timeout check failed", e);
+		}
+	}
+
+	/** Stops the timeout watchdog. */
+	@Override
+	public void close() {
+		watchdog.shutdownNow();
+	}
+
 	/**
 	 * Registers a query that is about to run. {@code requestedId} is the id the browser chose so it can cancel
 	 * its own query before the answer arrives; it is ignored (a new id is made) when it is missing, malformed or
 	 * already in use.
+	 *
+	 * @throws QueryLimitException when the user, or the server, already runs the maximum number of queries
 	 */
-	public Query start(String login, Source source, String sql, String requestedId) {
+	public synchronized Query start(String login, Source source, String sql, String requestedId) {
+		checkConcurrency(login);
 		String id = requestedId != null && CLIENT_ID.matcher(requestedId).matches() ? requestedId : null;
 		while (true) {
 			String candidate = id != null ? id : UUID.randomUUID().toString();
@@ -176,6 +254,33 @@ public class RunningQueries {
 				return q;
 			}
 			id = null; // taken: make one up
+		}
+	}
+
+	/** Refuses a new query of {@code login} when a limit on running queries is reached. */
+	private void checkConcurrency(String login) {
+		long perUser = maxPerUser;
+		long total = maxTotal;
+		if (perUser <= 0 && total <= 0) {
+			return;
+		}
+		int mine = 0;
+		int all = 0;
+		for (Query q : running.values()) {
+			all++;
+			if (q.getLogin().equals(login)) {
+				mine++;
+			}
+		}
+		if (perUser > 0 && mine >= perUser) {
+			logger.info("[queries] '{}' refused a query: {} running, the limit per user is {}", login, mine, perUser);
+			throw new QueryLimitException("You already have " + mine + " queries running, the most an administrator "
+					+ "allows per user. Wait for one to finish or cancel it, then try again.");
+		}
+		if (total > 0 && all >= total) {
+			logger.info("[queries] '{}' refused a query: {} running on the server, the limit is {}", login, all, total);
+			throw new QueryLimitException("The server is already running " + all + " queries, the most an "
+					+ "administrator allows. Try again in a moment.");
 		}
 	}
 

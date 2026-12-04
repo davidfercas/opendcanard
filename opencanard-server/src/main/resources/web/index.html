@@ -31,6 +31,7 @@
 	<symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
 	<symbol id="i-users" viewBox="0 0 16 16"><circle cx="6" cy="5.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M1.8 13c.5-2.3 2.1-3.6 4.2-3.6s3.7 1.3 4.2 3.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M10.6 3.4a2.2 2.2 0 0 1 0 4.2M12 9.6c1.2.5 2 1.6 2.3 3.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
 	<symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.8 8l1.6 1.6 2.9-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+	<symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
 	<symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.8v10.4A5.2 5.2 0 0 0 8 2.8z" fill="currentColor"/></symbol>
 </svg>
 
@@ -59,6 +60,7 @@
 			<div id="adminList" class="admin-list" role="menu" hidden>
 				<button id="adminUsers" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-users"/></svg>Users</button>
 				<button id="adminRoles" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-shield"/></svg>Roles</button>
+				<button id="adminSettings" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-sliders"/></svg>DuckDB settings</button>
 			</div>
 		</div>
 		<span id="who" class="bar-who"></span>
@@ -356,6 +358,21 @@
 		<div class="dialog-actions">
 			<button type="button" class="btn" id="deleteRoleCancel">Keep role</button>
 			<button type="submit" class="btn danger" id="deleteRoleConfirm">Delete role</button>
+		</div>
+	</form>
+</dialog>
+
+<!-- Administration: DuckDB settings (resource limits for every user) -->
+<dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
+	<form id="settingsForm" method="dialog" novalidate autocomplete="off">
+		<h2 id="settingsTitle">DuckDB settings</h2>
+		<p class="dialog-note">These settings apply to every user. The DuckDB limits apply to each database on its own: every user has their own database, and admins share the metadata database. Leave a field empty to use the default.</p>
+		<div id="setFields" aria-live="polite"></div>
+		<p id="settingsError" class="form-error" role="alert" hidden></p>
+		<p id="settingsNotice" class="test-result ok" role="status" hidden></p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" id="settingsCancel">Close</button>
+			<button type="submit" class="run" id="settingsSave">Save settings</button>
 		</div>
 	</form>
 </dialog>

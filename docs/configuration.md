@@ -37,6 +37,13 @@ installation directory themselves.
 | `jwt.secret` | *(not set)* | Key that signs the JWTs of the REST login, at least 32 bytes. When not set (and `OPENCANARD_JWT_SECRET` is not set either), a random key is created in `metadata/jwt.key` on the first start. See [JWT signing key](authentication.md#jwt-signing-key). |
 | `jwt.expiry.minutes` | `60` | Lifetime of a JWT, in minutes. |
 | `console.history.size` | `10` | Past queries kept per user in the web console's **History** (0 turns it off, at most 100). |
+| `duckdb.memory_limit` | *(not set: 80% of the RAM)* | Most memory each database may use, such as `4GB` or `50%`. See [Resource limits](#resource-limits). |
+| `duckdb.threads` | *(not set: all cores)* | Most CPU threads each database may use. |
+| `duckdb.temp_directory` | *(not set: `<file>.tmp` next to each database)* | Where queries spill data that does not fit in memory; each database gets its own subfolder. A relative path is inside `data/`. |
+| `duckdb.max_temp_directory_size` | *(not set: 90% of the free disk)* | Most disk each database may use for spilled data, such as `20GB`. |
+| `query.timeout.seconds` | `0` (no limit) | Queries that run longer are cancelled. |
+| `query.max.per.user` | `0` (no limit) | Most queries one user may run at the same time. |
+| `query.max.total` | `0` (no limit) | Most queries all users together may run at the same time. |
 
 These properties are present in the sample file but **are not read by the server yet**:
 
@@ -92,6 +99,43 @@ the log ends up in `logs/`; if you start the JVM by other means, do it from the 
 - To query Parquet files or S3 data, use DuckDB's own functions from your SQL
   (for example `SELECT * FROM read_parquet('...')`). Configuring S3 credentials is not exposed
   through OpenCanard's properties.
+
+## Resource limits
+
+By default every query runs with DuckDB's defaults: it can use most of the host's memory and every core, and it
+runs until it finishes, so one user can slow down or stop the server for everyone. An admin sets limits for all
+users in the web console (**Administration › DuckDB settings**) or with
+[`PUT /management/settings`](rest-api.md#server-settings).
+
+| Setting | Applies to | Default |
+| --- | --- | --- |
+| `memory_limit` | each database | 80% of the RAM |
+| `threads` | each database | all cores |
+| `temp_directory` | each database, in its own subfolder | `<file>.tmp` next to the database |
+| `max_temp_directory_size` | each database | 90% of the free disk space |
+| `query_timeout_seconds` | each query (console, Arrow Flight, Flight SQL) | no limit |
+| `max_queries_per_user` | each user | no limit |
+| `max_queries_total` | the whole server | no limit |
+
+- **Where a value comes from**: the value set from the console (stored in the table `opencanard_settings` of the
+  metadata database) wins; when there is none, the property of the same setting in `opencanard.properties` (table
+  above); otherwise the default. Clearing a field in the console goes back to the property or the default.
+- **Per database**: every user has their own DuckDB database, opened as its own DuckDB instance, so a memory limit of
+  `4GB` lets each user's queries use up to 4 GB. Admins share the metadata database, which gets the same limits. To cap
+  the server's total memory, pick a value that, multiplied by the number of users who query at the same time, fits
+  the host. Arrow buffers are limited separately by `arrow.memory.mb`.
+- **When they apply**: DuckDB settings are applied to a database when it is opened and right away to every database
+  that is already open. Query limits apply to the next query; a new timeout also applies to the queries running now.
+  If a database cannot take the new settings while it is open, the console says so and the database takes them the
+  next time it is opened.
+- **What the client sees**: a query that runs over the timeout is cancelled with *"The query was cancelled: it ran
+  longer than the time limit of N seconds set by an administrator."* (SQLSTATE `57014`; Flight status `CANCELLED`).
+  A query over the concurrency limits is refused before it starts: HTTP `429` in the console API,
+  `RESOURCE_EXHAUSTED` over Arrow Flight and Flight SQL.
+- **Not covered yet** (issue #27): a maximum number of rows or bytes per Arrow Flight result. The web console already
+  stops at its row limit.
+- Users can still change these settings with `SET` in their own session until DuckDB's configuration is locked for
+  user queries (see the sandbox work in #24); the server applies its values again each time it opens the database.
 
 ## Storage encryption key
 
