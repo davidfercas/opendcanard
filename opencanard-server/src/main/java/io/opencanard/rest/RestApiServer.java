@@ -33,7 +33,7 @@ public class RestApiServer implements AutoCloseable {
 	 *             or {@code 0.0.0.0} listens on all of them
 	 */
 	public RestApiServer(Connection duckdb, Connection metadatadb, UserService userService, UserConnections userConnections,
-			StorageService storageService, RunningQueries runningQueries, ServerSettings settings, int port) {
+			StorageService storageService, RunningQueries runningQueries, ServerSettings settings,  String host, int port) {
 		this.host = host == null || host.isBlank() ? "0.0.0.0" : host.trim();
 		this.port = port;
 

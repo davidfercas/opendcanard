@@ -239,7 +239,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		this.flightSql = new OpenCanardFlightSqlProducer(this.userConnections, this.runningQueries, this.allocator,
 				serverVersion());
 		this.restApi = new RestApiServer(this.duckdb, this.metadatadb, userService, this.userConnections,
-				storageService, this.runningQueries, this.settings, Config.getInt("opencanard.rest.port"));
+				storageService, this.runningQueries, this.settings, restHost(),  Config.getInt("opencanard.rest.port"));
 	}
 
 	/**
@@ -481,6 +481,12 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		} finally {
 			conn.setAutoCommit(autoCommit);
 		}
+	}
+
+	/** {@code opencanard.rest.host}, or {@code opencanard.host} when it is not set. */
+	private static String restHost() {
+		String host = Config.get("opencanard.rest.host");
+		return host == null || host.isBlank() ? Config.get("opencanard.host") : host;
 	}
 
 	/** Creates the privilege tables ({@link PrivilegeRepository}) when missing. Idempotent. */
