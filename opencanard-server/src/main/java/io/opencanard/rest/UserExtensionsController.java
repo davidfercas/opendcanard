@@ -17,12 +17,11 @@ import io.opencanard.user.NotAllowedException;
 import io.opencanard.user.NotFoundException;
 import io.opencanard.user.Privileges;
 import io.opencanard.user.UserConnections;
-import io.opencanard.user.UserExtensions;
 
 /**
  * The console's Extensions menu ({@code /api/extensions}): a user with the privilege
  * {@link Privileges#LOAD_EXTENSIONS} chooses which installed DuckDB extensions are loaded in its own database (#37).
- * See {@link UserExtensions}. Admins use the metadata database and Administration &gt; Extensions instead.
+ * See {@link io.opencanard.user.UserExtensions}. Admins use the metadata database and Administration &gt; Extensions instead.
  */
 public class UserExtensionsController {
 
@@ -54,12 +53,13 @@ public class UserExtensionsController {
 	}
 
 	@OpenApi(path = "/api/extensions/{name}", methods = HttpMethod.PUT, summary = "Load an extension, now and always",
-			description = "Loads the installed extension in the user's database and remembers it, so it is loaded on every "
-					+ "connection from now on. Requires the privilege LOAD_EXTENSIONS.",
+			description = "Remembers the installed extension and opens the user's database again with it loaded: it is "
+					+ "loaded on every connection from now on. When queries of the user are still running, the database "
+					+ "is opened again once they finish ('pending'). Requires the privilege LOAD_EXTENSIONS.",
 			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Console" },
 			pathParams = { @OpenApiParam(name = "name", required = true, description = "For example tpch") },
-			responses = { @OpenApiResponse(status = "200", description = "The extension"),
-					@OpenApiResponse(status = "400", description = "Built in, or DuckDB could not load it"),
+			responses = { @OpenApiResponse(status = "200", description = "The extension (with 'pending' or 'warning')"),
+					@OpenApiResponse(status = "400", description = "Built in"),
 					@OpenApiResponse(status = "403", description = "No privilege LOAD_EXTENSIONS, or an admin"),
 					@OpenApiResponse(status = "404", description = "No installed extension has that name") })
 	public void enable(Context ctx) {
@@ -68,21 +68,23 @@ public class UserExtensionsController {
 		if (!check(ctx, login)) {
 			return;
 		}
-		UserExtensions ext = userConnections.extensions();
-		try (Connection conn = userConnections.open(login)) {
-			ext.enable(conn, login, name);
-			ctx.json(ext.find(conn, login, name));
+		try {
+			try (Connection conn = userConnections.open(login)) {
+				userConnections.extensions().enable(conn, login, name);
+			}
+			answer(ctx, login, name, true);
 		} catch (Exception e) {
 			fail(ctx, "load", name, login, e);
 		}
 	}
 
 	@OpenApi(path = "/api/extensions/{name}", methods = HttpMethod.DELETE, summary = "Stop loading an extension",
-			description = "The extension is no longer loaded in the user's database. DuckDB cannot unload it: it stays "
-					+ "loaded until the database is next opened ('loaded' tells). Requires the privilege LOAD_EXTENSIONS.",
+			description = "Forgets the extension and opens the user's database again without it (DuckDB cannot unload "
+					+ "an extension from an open database). When queries of the user are still running, that happens once "
+					+ "they finish ('pending'). Requires the privilege LOAD_EXTENSIONS.",
 			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Console" },
 			pathParams = { @OpenApiParam(name = "name", required = true) },
-			responses = { @OpenApiResponse(status = "200", description = "The extension"),
+			responses = { @OpenApiResponse(status = "200", description = "The extension (with 'pending')"),
 					@OpenApiResponse(status = "403", description = "No privilege LOAD_EXTENSIONS, or an admin"),
 					@OpenApiResponse(status = "404", description = "No installed extension has that name") })
 	public void disable(Context ctx) {
@@ -91,15 +93,37 @@ public class UserExtensionsController {
 		if (!check(ctx, login)) {
 			return;
 		}
-		UserExtensions ext = userConnections.extensions();
 		try {
-			ext.disable(login, name);
-			try (Connection conn = userConnections.open(login)) {
-				ctx.json(ext.find(conn, login, name));
-			}
+			userConnections.extensions().disable(login, name);
+			answer(ctx, login, name, false);
 		} catch (Exception e) {
 			fail(ctx, "unload", name, login, e);
 		}
+	}
+
+	/**
+	 * Answers the extension as the user's database now has it. The connection opened here reopens the database with
+	 * the new list of extensions; when running queries still hold it, the change is saved but applies once they
+	 * finish: the answer then has {@code pending}.
+	 */
+	private void answer(Context ctx, String login, String name, boolean enabled) throws Exception {
+		Map<String, Object> out;
+		try (Connection conn = userConnections.open(login)) {
+			out = new LinkedHashMap<>(userConnections.extensions().find(conn, login, name));
+		} catch (java.sql.SQLException e) {
+			logger.info("'{}' changed extension {}; the database reopens later: {}", login, name, e.getMessage());
+			out = new LinkedHashMap<>();
+			out.put("name", name);
+			out.put("enabled", enabled);
+			out.put("loaded", !enabled);
+			out.put("pending", "Saved. Your database is busy with running queries: the change applies when they finish.");
+			ctx.json(out);
+			return;
+		}
+		if (enabled && !Boolean.TRUE.equals(out.get("loaded"))) {
+			out.put("warning", "Saved, but DuckDB could not load it. Ask an admin to check the extension.");
+		}
+		ctx.json(out);
 	}
 
 	/** Answers 403 and returns false unless the login is a non-admin with the privilege. */

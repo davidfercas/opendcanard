@@ -12,11 +12,14 @@ import java.sql.Statement;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBConnection;
 
+import io.opencanard.settings.ServerSettings;
 import io.opencanard.storage.StorageService;
 
 /**
@@ -34,6 +37,11 @@ import io.opencanard.storage.StorageService;
  * <p>
  * Every database is locked down by {@link DuckDBSandbox} when it is opened, before any connection to it is handed
  * out: user SQL cannot read or write files outside its own database and its S3 storages (#24).
+ * <p>
+ * Before the lock, {@link #open} also applies the DuckDB settings of {@link ServerSettings} (memory limit, threads,
+ * temporary directory, #27) and loads the extensions the user enabled (privilege {@link Privileges#LOAD_EXTENSIONS},
+ * #37): once locked, DuckDB refuses both {@code SET} and {@code LOAD}. Both are part of the {@link Profile}, so a
+ * change of either reopens the database on the user's next connection (#38).
  */
 public class UserDatabases implements AutoCloseable {
 
@@ -47,15 +55,47 @@ public class UserDatabases implements AutoCloseable {
 	/** How each entry of {@link #open} was opened: access mode and sandbox. */
 	private final Map<String, Profile> openProfile = new HashMap<>();
 	private final DuckDBSandbox sandbox;
+	private volatile ServerSettings settings;
+
+	/** Extension names DuckDB uses; also keeps them safe in a {@code LOAD} statement. */
+	private static final Pattern EXTENSION = Pattern.compile("[a-z][a-z0-9_]{0,63}");
 
 	/**
-	 * How a database is opened. DuckDB fixes both when it opens the file (the sandbox is locked), so a connection
-	 * that needs another profile requires closing and opening the file again.
+	 * How a database is opened. DuckDB fixes all of it when it opens the file (the sandbox locks the configuration),
+	 * so a connection that needs another profile requires closing and opening the file again.
 	 *
 	 * @param readOnly           {@code access_mode=READ_ONLY} (privilege {@link Privileges#READ_ONLY})
 	 * @param allowedDirectories what the sandbox lets the user reach, see {@link DuckDBSandbox#allowedDirectories}
+	 * @param extensions         the extensions loaded before the lock (privilege {@link Privileges#LOAD_EXTENSIONS}),
+	 *                           sorted
+	 * @param settingsVersion    the {@link ServerSettings#version} whose DuckDB settings were applied
 	 */
-	record Profile(boolean readOnly, List<String> allowedDirectories) {
+	record Profile(boolean readOnly, List<String> allowedDirectories, List<String> extensions, long settingsVersion) {
+	}
+
+	/** The resource settings applied to every database before it is locked (none: DuckDB's defaults). */
+	public void setSettings(ServerSettings settings) {
+		this.settings = settings;
+	}
+
+	/**
+	 * Called when an admin changes the settings. A locked database cannot take them: every open one is opened again,
+	 * with the new values, on its user's next connection (once the queries it is running have finished).
+	 *
+	 * @param problems receives a note for the admin when databases are open
+	 */
+	public synchronized void applySettings(List<String> problems) {
+		if (!open.isEmpty()) {
+			problems.add(open.size() + " open user database(s) take the new values when they are next used, once "
+					+ "their running queries finish.");
+		}
+		logger.info("[user-db] settings changed: {} open database(s) reopen on their next connection", open.size());
+	}
+
+	/** The name of a database for its temp subfolder and the logs: the file name without {@code .duckdb}. */
+	static String instanceName(Path file) {
+		String name = file.getFileName().toString();
+		return name.endsWith(".duckdb") ? name.substring(0, name.length() - ".duckdb".length()) : name;
 	}
 
 	public UserDatabases(Path dir, Connection metadatadb, DuckDBSandbox sandbox) throws IOException {
@@ -153,9 +193,9 @@ public class UserDatabases implements AutoCloseable {
 		return removed;
 	}
 
-	/** {@link #connect(String, boolean, List)} in read-write mode, without S3 storages. */
+	/** {@link #connect(String, boolean, List, List)} in read-write mode, without S3 storages nor extensions. */
 	public Connection connect(String login) throws SQLException {
-		return connect(login, false, List.of());
+		return connect(login, false, List.of(), List.of());
 	}
 
 	/**
@@ -170,12 +210,15 @@ public class UserDatabases implements AutoCloseable {
 	 * <p>
 	 * The same holds for the sandbox ({@link DuckDBSandbox}): {@code storageScopes} are the S3 locations of the user's
 	 * storages, and when they differ from the ones the file was opened with (a storage was added, changed or removed),
-	 * the file is opened again with the new ones.
+	 * the file is opened again with the new ones. Likewise when the user's {@code extensions} or the server settings
+	 * changed: both are applied before the lock.
 	 *
+	 * @param extensions the extensions to load (privilege {@link Privileges#LOAD_EXTENSIONS}); null or empty: none
 	 * @throws SQLException if the registered file is missing or lies outside the user databases directory, the file
 	 *                      is still in use with another access mode or sandbox, or the sandbox cannot be put in place
 	 */
-	public Connection connect(String login, boolean readOnly, List<String> storageScopes) throws SQLException {
+	public Connection connect(String login, boolean readOnly, List<String> storageScopes, List<String> extensions)
+			throws SQLException {
 		if (login == null) {
 			return null;
 		}
@@ -192,7 +235,9 @@ public class UserDatabases implements AutoCloseable {
 			throw new SQLException("The database registered for '" + login + "' is outside " + dir);
 		}
 
-		Profile profile = new Profile(readOnly, sandbox.allowedDirectories(storageScopes));
+		ServerSettings s = settings;
+		Profile profile = new Profile(readOnly, sandbox.allowedDirectories(storageScopes),
+				extensions == null ? List.of() : List.copyOf(new TreeSet<>(extensions)), s == null ? 0 : s.version());
 		DuckDBConnection base;
 		String key = file.toString();
 		synchronized (this) {
@@ -219,8 +264,8 @@ public class UserDatabases implements AutoCloseable {
 				} catch (SQLException e) {
 					throw new SQLException("The database '" + entry.getDatabaseName() + "' of '" + login
 							+ "' cannot be opened " + (readOnly ? "read-only" : "read-write")
-							+ ". If its access mode or its storages were just changed, queries started before still "
-							+ "hold it: try again when they finish (" + e.getMessage() + ")", e);
+							+ ". If its access mode, storages, extensions or the server settings were just changed, queries "
+							+ "started before still hold it: try again when they finish (" + e.getMessage() + ")", e);
 				}
 				open.put(key, base);
 				openProfile.put(key, profile);
@@ -347,6 +392,26 @@ public class UserDatabases implements AutoCloseable {
 				logger.warn("[user-db] S3 storages of '{}' will not work: {}", username, e.getMessage());
 			}
 		}
+		// settings and extensions before the lock: once locked, DuckDB refuses SET and LOAD
+		ServerSettings s = settings;
+		if (s != null) {
+			try {
+				s.applyTo(conn, instanceName(file));
+			} catch (SQLException e) {
+				// the values were checked when they were saved: report it, but do not lock the user out
+				logger.error("[user-db] the server settings could not be applied to {}: {}", file, e.getMessage());
+			}
+		}
+		for (String extension : profile.extensions()) {
+			if (!EXTENSION.matcher(extension).matches()) {
+				continue;
+			}
+			try (Statement stmt = conn.createStatement()) {
+				stmt.execute("LOAD " + extension);
+			} catch (SQLException e) {
+				logger.warn("[user-db] cannot load the extension {} for '{}': {}", extension, username, e.getMessage());
+			}
+		}
 		try {
 			sandbox.apply(conn, profile.allowedDirectories());
 		} catch (SQLException e) {
@@ -354,8 +419,8 @@ public class UserDatabases implements AutoCloseable {
 			throw new SQLException("Cannot lock down the database of '" + username + "' (" + e.getMessage()
 					+ "): it is not opened", e);
 		}
-		logger.info("[user-db] opened the database of '{}' ({}, sandboxed, allowed: {}): {}", username,
-				readOnly ? "READ_ONLY" : "READ_WRITE", profile.allowedDirectories(), file);
+		logger.info("[user-db] opened the database of '{}' ({}, sandboxed, allowed: {}, extensions: {}): {}", username,
+				readOnly ? "READ_ONLY" : "READ_WRITE", profile.allowedDirectories(), profile.extensions(), file);
 		return conn;
 	}
 

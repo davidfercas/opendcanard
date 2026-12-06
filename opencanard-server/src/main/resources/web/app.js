@@ -1728,7 +1728,7 @@
 			if (x.description) name.appendChild(el('span', { class: 'desc', text: x.description }));
 			tr.appendChild(name);
 			tr.appendChild(el('td', { class: 'e-version', text: x.version || '—' }));
-			tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—', title: x.loaded && !x.enabled ? 'Stays loaded until your database is next opened' : '' }));
+			tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—' }));
 			tbody.appendChild(tr);
 		});
 		list.appendChild(el('table', { class: 'grid queries extensions' }, [el('thead', {}, [head]), tbody]));
@@ -1743,9 +1743,11 @@
 		api('/api/extensions/' + encodeURIComponent(x.name), { method: load ? 'PUT' : 'DELETE' }).then(function (updated) {
 			if (epoch !== state.epoch) return;
 			myExtList = myExtList.map(function (e) { return e.name === x.name ? updated : e; });
-			showNotice('myExtNotice', load
-				? x.name + ' is loaded, and will be every time you sign in.'
-				: x.name + ' will not be loaded any more.' + (updated && updated.loaded ? ' It stays loaded until your database is next opened.' : ''));
+			var msg = updated && updated.pending ? updated.pending
+				: updated && updated.warning ? updated.warning
+				: load ? x.name + ' is loaded, and will be every time you sign in.'
+				: x.name + ' is no longer loaded.';
+			showNotice('myExtNotice', msg);
 		}, function (e) {
 			if (epoch !== state.epoch) return;
 			showFormError('myExtError', e.message);

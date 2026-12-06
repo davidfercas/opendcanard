@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -132,6 +133,8 @@ public class ServerSettings {
 	/** Valid values of {@code opencanard.properties}, checked once at startup; an invalid one is left out. */
 	private final Map<String, String> fromProperties = new HashMap<>();
 	private final List<Consumer<List<String>>> listeners = new CopyOnWriteArrayList<>();
+	/** Goes up on every change, so a database opened with older settings can tell (see {@link #version}). */
+	private final AtomicLong version = new AtomicLong();
 
 	/**
 	 * @param metadatadb the metadata database; the table {@code opencanard_settings} is created in it if missing
@@ -179,6 +182,15 @@ public class ServerSettings {
 	 */
 	public void addListener(Consumer<List<String>> listener) {
 		listeners.add(listener);
+	}
+
+	/**
+	 * Changes on every {@link #update}. A sandboxed database cannot take new settings once it is locked
+	 * ({@code lock_configuration}), so {@link io.opencanard.user.UserDatabases} opens it again when the version it was
+	 * opened with is older.
+	 */
+	public long version() {
+		return version.get();
 	}
 
 	public static Definition definition(String name) {
@@ -303,6 +315,7 @@ public class ServerSettings {
 			}
 		}
 		reload();
+		version.incrementAndGet();
 		logger.info("[settings] '{}' changed {}; now {}", by, clean.keySet(), summary());
 
 		List<String> problems = new ArrayList<>();

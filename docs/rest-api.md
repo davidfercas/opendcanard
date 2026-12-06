@@ -194,9 +194,11 @@ curl -s -X DELETE http://localhost:8084/api/extensions/tpch -u david:secret   # 
 ```
 
 - Only installed extensions are listed (see [Extensions](#extensions)); `404` for any other name, `400` for a
-  built-in one (always loaded) or when DuckDB cannot load it.
-- `enabled` extensions are loaded on every connection of the user. After `DELETE`, `loaded` stays `true` until the
-  user's database is next opened: DuckDB cannot unload an extension.
+  built-in one (always loaded).
+- `enabled` extensions are loaded when the user's database is opened, before the sandbox locks it. `PUT` and `DELETE`
+  open the database again with the new list and answer the extension as it is then. When queries of the user are
+  still running, the change is saved and applies once they finish: the answer has `pending`. When DuckDB could not
+  load an enabled extension, it has `warning`.
 
 ### Extensions
 

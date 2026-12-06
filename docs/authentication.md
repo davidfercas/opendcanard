@@ -92,12 +92,15 @@ defined by the server (`io.opencanard.user.Privileges`):
 - **`LOAD_EXTENSIONS`** (*Load extensions*): the user gets an **Extensions** menu in the console where it chooses
   which of the DuckDB extensions an admin installed are loaded in its database
   ([`/api/extensions`](rest-api.md#my-extensions)). The choice is stored in `opencanard_user_extensions`, and the
-  server runs `LOAD` for each chosen extension on every connection it hands out to the user (console, Arrow Flight,
-  Flight SQL), so they are loaded from the first query after signing in or after a restart.
+  server loads the chosen extensions when it opens the user's database, before the [sandbox](#duckdb-sandbox) locks it
+  (afterwards DuckDB refuses `LOAD`), so they are there for every query from the console, Arrow Flight and Flight SQL,
+  after signing in or after a restart.
   - Without the privilege (never granted, or revoked) nothing is loaded for the user, and its choices are kept for
     when it is granted again. They are removed when the user is deleted.
-  - DuckDB cannot unload an extension: one the user stops loading, or all of them when the privilege is revoked,
-    stay loaded until the user's database is next opened.
+  - The list of extensions is part of how the database is opened, like the access mode: when it changes (one enabled
+    or disabled, the privilege granted or revoked) the database is opened again on the user's next connection, once
+    the queries it is running finish. That is also how an extension gets unloaded, which DuckDB cannot do in an open
+    database.
   - It is **not applied to admins**: they manage extensions in Administration › Extensions.
 
 ### Creating users
@@ -217,16 +220,19 @@ queries can reach:
 Everything else is refused with `Permission Error: ... file system operations are disabled by configuration`:
 other files (`read_blob('metadata/jwt.key')`, `read_csv('/etc/passwd')`, `glob`), `ATTACH` of any other database
 (the metadata database, another user's file, a new file), `COPY ... TO` and `EXPORT DATABASE` elsewhere,
-`http(s)://` URLs, `INSTALL` and `LOAD` of extensions, and persistent secrets. The configuration is locked
+`http(s)://` URLs, `INSTALL` and `LOAD` of extensions (the ones a user enabled with
+[`LOAD_EXTENSIONS`](#privileges) are loaded before the lock), and persistent secrets. The configuration is locked
 (`lock_configuration`), so a query cannot undo any of this, and the server checks the settings in
 `duckdb_settings()` before handing out a connection: if they are not in place, the database is not opened.
 
 Because the configuration is locked, user queries cannot change DuckDB settings either (`SET TimeZone`,
 `SET threads`, ...); `USE` and `SET search_path` still work.
 
-DuckDB fixes these settings when it opens the file. When a user adds, changes or removes a storage, the server closes
-the file and opens it again with the new S3 locations, once the user's queries started before have finished (until
-then the change is saved, and the console reports that it is not registered yet).
+DuckDB fixes these settings when it opens the file. The server applies the admin's
+[resource limits](configuration.md#resource-limits) and loads the user's extensions just before the lock. When a user
+adds, changes or removes a storage or an extension, or an admin changes the resource limits, the server closes the
+file and opens it again with the new values, once the user's queries started before have finished (until then the
+change is saved, and the console reports that it is not applied yet).
 
 Admins are not sandboxed: they work on the metadata database (see [Per-user databases](#per-user-databases)).
 

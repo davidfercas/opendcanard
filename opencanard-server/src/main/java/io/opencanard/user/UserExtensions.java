@@ -21,13 +21,11 @@ import org.duckdb.DuckDBConnection;
  * The DuckDB extensions each user chose to load in their own database (#37).
  * <p>
  * Only users with the privilege {@link Privileges#LOAD_EXTENSIONS} (granted to them or to one of their roles) choose
- * extensions, from the ones an admin installed. The choice is stored in {@code opencanard_user_extensions} and
- * {@link #loadInto} loads the chosen extensions every time {@link UserConnections} hands out a connection, so they
- * are there from the user's first query after logging in or after a restart. {@code LOAD} of an extension that is
- * already loaded returns at once.
- * <p>
- * DuckDB cannot unload an extension: one the user disables, or every one when the privilege is revoked, stays loaded
- * until the user's database is next opened.
+ * extensions, from the ones an admin installed. The choice is stored in {@code opencanard_user_extensions}.
+ * {@link UserConnections} passes {@link #toLoad} to {@link UserDatabases#connect}, which loads them when it opens the
+ * database, before the sandbox locks it (afterwards DuckDB refuses {@code LOAD}). When the list changes (an extension
+ * enabled or disabled, the privilege granted or revoked) the database is opened again on the user's next connection,
+ * once its running queries have finished, so the change also unloads extensions.
  *
  * <pre>
  * opencanard_user_extensions  username VARCHAR, extension VARCHAR, enabled_at TIMESTAMP, PRIMARY KEY (username, extension)
@@ -87,11 +85,11 @@ public class UserExtensions {
 	}
 
 	/**
-	 * Loads, in the database behind {@code conn}, the extensions the login enabled, if it has the privilege. An
-	 * extension that cannot be loaded (for example because an admin uninstalled it) is logged and skipped: the
-	 * connection is still good for everything else.
+	 * The extensions to load in the login's database: the ones it enabled, if it has the privilege (directly or
+	 * through a role); none otherwise. {@link UserDatabases} loads them when it opens the database, before the
+	 * sandbox locks it, and opens the database again when this list changes.
 	 */
-	public void loadInto(Connection conn, String login) throws SQLException {
+	public List<String> toLoad(String login) throws SQLException {
 		List<String> names = new ArrayList<>();
 		try (Connection c = duplicate(); PreparedStatement ps = c.prepareStatement(TO_LOAD)) {
 			ps.setString(1, login);
@@ -99,25 +97,14 @@ public class UserExtensions {
 			ps.setString(3, Privileges.LOAD_EXTENSIONS);
 			try (ResultSet rs = ps.executeQuery()) {
 				while (rs.next()) {
-					names.add(rs.getString(1));
+					String name = rs.getString(1);
+					if (NAME.matcher(name).matches()) {
+						names.add(name);
+					}
 				}
 			}
 		}
-		if (names.isEmpty()) {
-			return;
-		}
-		try (Statement st = conn.createStatement()) {
-			for (String name : names) {
-				if (!NAME.matcher(name).matches()) {
-					continue;
-				}
-				try {
-					st.execute("LOAD " + name);
-				} catch (SQLException e) {
-					logger.warn("[extensions] cannot load {} for '{}': {}", name, login, e.getMessage());
-				}
-			}
-		}
+		return names;
 	}
 
 	/**
@@ -147,20 +134,18 @@ public class UserExtensions {
 	}
 
 	/**
-	 * Enables an extension for the login and loads it in its database now ({@code userConn}).
+	 * Enables an extension for the login. It is loaded when the user's database is next opened, which its next
+	 * connection does (the list of extensions changed).
 	 *
+	 * @param userConn a connection to the user's database, to check the extension is installed
 	 * @throws NotFoundException   no installed extension has that name
 	 * @throws NotAllowedException a built-in extension (always loaded)
-	 * @throws SQLException        DuckDB could not load it
 	 */
 	public void enable(Connection userConn, String login, String name)
 			throws SQLException, NotFoundException, NotAllowedException {
 		Map<String, Object> ext = find(userConn, login, name);
 		if (Boolean.TRUE.equals(ext.get("builtIn"))) {
 			throw new NotAllowedException("'" + name + "' is built into DuckDB and always loaded");
-		}
-		try (Statement st = userConn.createStatement()) {
-			st.execute("LOAD " + name); // first, so an extension that cannot load is not stored
 		}
 		try (Connection c = duplicate();
 				PreparedStatement ps = c.prepareStatement("INSERT INTO main.opencanard_user_extensions(username, "
@@ -173,8 +158,8 @@ public class UserExtensions {
 	}
 
 	/**
-	 * Disables an extension for the login. It is no longer loaded from the next time the database is opened; DuckDB
-	 * keeps it loaded until then.
+	 * Disables an extension for the login. The user's next connection opens its database again without it (DuckDB
+	 * cannot unload an extension from an open database).
 	 */
 	public void disable(String login, String name) throws SQLException, NotFoundException {
 		checkName(name);

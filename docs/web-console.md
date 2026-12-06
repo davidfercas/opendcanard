@@ -151,7 +151,8 @@ There are two privileges, neither applied to admins, who work on the metadata da
 **DuckDB settings** sets resource limits for every user: memory limit, threads, temporary directory and its maximum
 size (for each database: every user has their own, admins share the metadata database), the query timeout, and how
 many queries may run at once per user and in total. Leave a field empty to use the value of `opencanard.properties` or
-the default, which the help under each field shows. Saved values apply right away. See
+the default, which the help under each field shows. Saved values apply to each user's database the next time it is
+used, once its running queries finish (the sandbox locks an open database), and right away to the metadata database. See
 [Resource limits](configuration.md#resource-limits).
 
 **Extensions** lists every DuckDB extension (`duckdb_extensions()`) with whether it is installed and loaded, its

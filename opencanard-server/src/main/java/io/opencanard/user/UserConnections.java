@@ -94,18 +94,13 @@ public class UserConnections {
 			return ((DuckDBConnection) metadatadb).duplicate();
 		}
 		boolean readOnly = isReadOnly(login);
-		Connection personal = userDatabases.connect(login, readOnly, storageScopes(login));
+		// the extensions the user enabled (privilege LOAD_EXTENSIONS) are loaded when the database is opened, before
+		// the sandbox locks it; a change of the list reopens it
+		Connection personal = userDatabases.connect(login, readOnly, storageScopes(login), extensions.toLoad(login));
 		if (personal == null) {
 			throw new NoDatabaseException("No database is registered for '" + login + "' in opencanard_databases");
 		}
 		logger.debug("'{}' uses its registered database{}", login, readOnly ? " (read-only)" : "");
-		try {
-			// the extensions the user enabled (privilege LOAD_EXTENSIONS), on every connection: after a login or a
-			// restart they are there before the first query
-			extensions.loadInto(personal, login);
-		} catch (SQLException e) {
-			logger.warn("Cannot load the extensions of '{}': {}", login, e.getMessage());
-		}
 		return personal;
 	}
 

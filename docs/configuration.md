@@ -129,18 +129,19 @@ users in the web console (**Administration › DuckDB settings**) or with
   `4GB` lets each user's queries use up to 4 GB. Admins share the metadata database, which gets the same limits. To cap
   the server's total memory, pick a value that, multiplied by the number of users who query at the same time, fits
   the host. Arrow buffers are limited separately by `arrow.memory.mb`.
-- **When they apply**: DuckDB settings are applied to a database when it is opened and right away to every database
-  that is already open. Query limits apply to the next query; a new timeout also applies to the queries running now.
-  If a database cannot take the new settings while it is open, the console says so and the database takes them the
-  next time it is opened.
+- **When they apply**: DuckDB settings are applied to a user's database when it is opened, before the sandbox locks
+  its configuration ([#24](authentication.md#duckdb-sandbox)); a locked database cannot take new values, so after a change
+  every open user database is opened again on its user's next connection, once the queries it is running finish.
+  The metadata database (admins) takes them right away. Query limits apply to the next query; a new timeout also
+  applies to the queries running now.
 - **What the client sees**: a query that runs over the timeout is cancelled with *"The query was cancelled: it ran
   longer than the time limit of N seconds set by an administrator."* (SQLSTATE `57014`; Flight status `CANCELLED`).
   A query over the concurrency limits is refused before it starts: HTTP `429` in the console API,
   `RESOURCE_EXHAUSTED` over Arrow Flight and Flight SQL.
 - **Not covered yet** (issue #27): a maximum number of rows or bytes per Arrow Flight result. The web console already
   stops at its row limit.
-- Users can still change these settings with `SET` in their own session until DuckDB's configuration is locked for
-  user queries (see the sandbox work in #24); the server applies its values again each time it opens the database.
+- Users cannot change these settings with `SET`: the sandbox locks the configuration of their database. Admins, on
+  the metadata database, can.
 
 ## Storage encryption key
 
