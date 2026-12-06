@@ -72,7 +72,8 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 .side { background: var(--panel); border-right: 1px solid var(--line); display: grid; grid-template-rows: minmax(0, var(--structure-height)) 6px minmax(112px, 1fr); min-width: 0; min-height: 0; }
 .side-top { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0; min-width: 0; }
 .side-bottom { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; }
-.main { display: grid; grid-template-rows: var(--editor-height) 6px minmax(0, 1fr); min-width: 0; min-height: 0; }
+.main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.query-pane { display: grid; grid-template-rows: var(--editor-height) 6px minmax(0, 1fr); min-width: 0; min-height: 0; }
 
 .split { background: var(--bg); position: relative; }
 .split::after { content: ""; position: absolute; background: var(--line); transition: background .12s; }
@@ -367,3 +368,28 @@ table.grid.queries { width: 100%; table-layout: fixed; }
 .grid.roles td.r-desc .priv-tag { margin-top: 3px; }
 .role-check .via { color: var(--muted); font-size: 12px; font-style: italic; }
 
+
+/* ---------- tabs: Query and the Administration pages (#40) ---------- */
+.tabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 8px 0; background: var(--bg); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; }
+.tab { display: flex; align-items: center; flex: none; height: 32px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--muted); }
+.tab:hover { color: var(--text); background: var(--panel-alt); }
+.tab.is-active { background: var(--panel); border-color: var(--line); color: var(--text); box-shadow: inset 0 2px 0 var(--teal); }
+.tab-btn { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 12px; background: transparent; border: 0; color: inherit; font-size: 13px; white-space: nowrap; }
+.tab.is-active .tab-btn { font-weight: 600; }
+.tab-btn .ico { width: 13px; height: 13px; }
+.tab.is-active .tab-btn .ico { color: var(--teal); }
+.tab-btn:focus-visible, .tab-close:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; border-radius: 4px; }
+.tab-close { width: 22px; height: 22px; margin-right: 6px; margin-left: -6px; display: inline-grid; place-items: center; padding: 0; background: transparent; border: 0; border-radius: 4px; color: var(--muted); font-size: 16px; line-height: 1; }
+.tab-close:hover { background: var(--line); color: var(--text); }
+
+.admin-page { overflow: auto; min-height: 0; min-width: 0; background: var(--panel); }
+.page-body { padding: 18px 22px 24px; max-width: 1280px; }
+.admin-page h2 { font-size: 17px; font-weight: 600; margin: 0; }
+.admin-page p { margin: 0 0 8px; }
+.admin-page .queries-list { max-height: none; }
+.admin-page .form-error { margin: 8px 0; }
+.admin-page .test-result { margin: 0 0 12px; }
+.settings-body { max-width: 860px; }
+.settings-body .dialog-actions { justify-content: flex-start; }
+.page-foot { margin-top: 10px !important; }
+.settings-body #setFields { margin-top: 16px; }

@@ -135,7 +135,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog', 'extensionsDialog', 'myExtDialog', 'sourceDialog'].forEach(function (id) {
+		['queriesDialog', 'storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'myExtDialog', 'sourceDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
 		});
@@ -150,6 +150,7 @@
 		closeHistory();
 		$('historyList').textContent = '';
 		closeAdminMenu();
+		closeAllTabs();
 		$('adminMenu').hidden = true;
 		$('myExtBtn').hidden = true;
 		$('usersList').textContent = '';
@@ -1090,6 +1091,7 @@
 	});
 
 	function run() {
+		selectTab('query');
 		if (state.running) return;
 		var text = sqlBox.value;
 		var selected = text.slice(sqlBox.selectionStart, sqlBox.selectionEnd);
@@ -1500,6 +1502,104 @@
 		}
 	});
 
+	// ---------- tabs (#40): Query plus the Administration pages ----------
+
+	var TAB_PANES = { query: 'queryPane', users: 'usersPage', roles: 'rolesPage', settings: 'settingsPage', extensions: 'extensionsPage' };
+	var activeTab = 'query';
+	var queryScroll = null;   // editor and result scroll, kept while the Query pane is hidden
+
+	function tabBox(name) { return $('tabBar').querySelector('.tab[data-tab="' + name + '"]'); }
+	function tabButton(name) { return tabBox(name).querySelector('[role=tab]'); }
+	function isTabOpen(name) { return !tabBox(name).hidden; }
+
+	/** Names of the tabs on screen, in the order they are shown. */
+	function openTabs() {
+		return Array.prototype.slice.call($('tabBar').querySelectorAll('.tab:not([hidden])'))
+			.map(function (b) { return b.getAttribute('data-tab'); });
+	}
+
+	function selectTab(name, focus) {
+		if (name !== activeTab) {
+			if (activeTab === 'query') {
+				var body = $('resultBody');
+				queryScroll = { top: sqlBox.scrollTop, left: sqlBox.scrollLeft, rTop: body.scrollTop, rLeft: body.scrollLeft };
+			}
+			activeTab = name;
+			Object.keys(TAB_PANES).forEach(function (n) {
+				var on = n === name;
+				tabBox(n).classList.toggle('is-active', on);
+				var btn = tabButton(n);
+				btn.setAttribute('aria-selected', String(on));
+				btn.tabIndex = on ? 0 : -1;
+				$(TAB_PANES[n]).hidden = !on;
+			});
+			if (name === 'query' && queryScroll) {
+				// a hidden pane can lose its scroll position: put the editor and the result back where they were
+				sqlBox.scrollTop = queryScroll.top;
+				sqlBox.scrollLeft = queryScroll.left;
+				hl.scrollTop = sqlBox.scrollTop;
+				hl.scrollLeft = sqlBox.scrollLeft;
+				$('resultBody').scrollTop = queryScroll.rTop;
+				$('resultBody').scrollLeft = queryScroll.rLeft;
+			}
+		}
+		if (focus) tabButton(name).focus();
+	}
+
+	/** Opens an Administration page as a tab (last in the strip) and shows it. True when it was open already. */
+	function openTab(name) {
+		var box = tabBox(name);
+		var wasOpen = !box.hidden;
+		if (!wasOpen) {
+			$('tabBar').appendChild(box);
+			box.hidden = false;
+		}
+		selectTab(name);
+		if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		return wasOpen;
+	}
+
+	/** Closes an Administration tab; closing the one in front goes back to Query. Query itself cannot be closed. */
+	function closeTab(name, focus) {
+		if (name === 'query' || !isTabOpen(name)) return;
+		tabBox(name).hidden = true;
+		if (activeTab === name) selectTab('query');
+		if (focus) tabButton(activeTab).focus();
+	}
+
+	function closeAllTabs() {
+		Object.keys(TAB_PANES).forEach(function (n) { closeTab(n); });
+		selectTab('query');
+	}
+
+	$('tabBar').addEventListener('click', function (event) {
+		var close = event.target.closest('.tab-close');
+		if (close) { closeTab(close.getAttribute('data-close'), true); return; }
+		var box = event.target.closest('.tab');
+		if (box) selectTab(box.getAttribute('data-tab'));
+	});
+	// middle click closes a tab, as in a browser (mousedown: no auto-scroll cursor)
+	$('tabBar').addEventListener('mousedown', function (event) {
+		if (event.button === 1 && event.target.closest('.tab')) event.preventDefault();
+	});
+	$('tabBar').addEventListener('auxclick', function (event) {
+		var box = event.button === 1 && event.target.closest('.tab');
+		if (box) { event.preventDefault(); closeTab(box.getAttribute('data-tab')); }
+	});
+	$('tabBar').addEventListener('keydown', function (event) {
+		if (!event.target.matches('[role=tab]')) return;
+		var name = event.target.closest('.tab').getAttribute('data-tab');
+		var tabs = openTabs();
+		var i = tabs.indexOf(name);
+		var next = null;
+		if (event.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+		else if (event.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+		else if (event.key === 'Home') next = tabs[0];
+		else if (event.key === 'End') next = tabs[tabs.length - 1];
+		else if (event.key === 'Delete' && name !== 'query') { closeTab(name, true); event.preventDefault(); return; }
+		if (next) { selectTab(next, true); event.preventDefault(); }
+	});
+
 	function showNotice(id, message) {
 		var box = $(id);
 		box.textContent = message || '';
@@ -1558,7 +1658,6 @@
 
 	// ----- users -----
 
-	var usersDialog = $('usersDialog');
 	var deleteUserDialog = $('deleteUserDialog');
 	var userRolesDialog = $('userRolesDialog');
 	var deletingUser = null;
@@ -1647,18 +1746,17 @@
 
 	$('adminUsers').addEventListener('click', function () {
 		closeAdminMenu();
+		if (openTab('users')) { $('nuName').focus(); return; }   // already open: keep what was typed
 		$('newUserForm').reset();
 		rolePicker($('nuRoles'), [], []);
 		showFormError('usersError', '');
 		showNotice('usersNotice', '');
 		$('usersList').textContent = '';
 		$('usersList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
-		usersDialog.showModal();
 		$('nuName').focus();
 		loadUsers();
 	});
 	$('usersRefresh').addEventListener('click', loadUsers);
-	$('usersClose').addEventListener('click', function () { usersDialog.close(); });
 
 	$('newUserForm').addEventListener('submit', function (event) {
 		event.preventDefault();
@@ -1769,7 +1867,6 @@
 
 	// ----- roles -----
 
-	var rolesDialog = $('rolesDialog');
 	var deleteRoleDialog = $('deleteRoleDialog');
 	var editingRole = null;     // role being changed in the form, or null when creating
 	var deletingRole = null;
@@ -1854,6 +1951,7 @@
 
 	$('adminRoles').addEventListener('click', function () {
 		closeAdminMenu();
+		if (openTab('roles')) { (editingRole && editingRole.builtIn ? $('roDesc') : $('roName')).focus(); return; }
 		editingRole = null;
 		$('roleForm').reset();
 		showFormError('rolesError', '');
@@ -1861,12 +1959,10 @@
 		editRole(null);
 		$('rolesList').textContent = '';
 		$('rolesList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
-		rolesDialog.showModal();
 		$('roName').focus();
 		loadRoles();
 	});
 	$('rolesRefresh').addEventListener('click', loadRoles);
-	$('rolesClose').addEventListener('click', function () { rolesDialog.close(); });
 	$('roCancelEdit').addEventListener('click', function () { editRole(null); });
 
 	$('roleForm').addEventListener('submit', function (event) {
@@ -2105,7 +2201,6 @@
 
 	// ----- DuckDB extensions -----
 
-	var extensionsDialog = $('extensionsDialog');
 	var extensionsList = [];
 	var extensionsBusy = {};   // name -> true while an install / uninstall runs
 
@@ -2224,22 +2319,20 @@
 
 	$('adminExtensions').addEventListener('click', function () {
 		closeAdminMenu();
+		if (openTab('extensions')) { $('extensionsFilter').focus(); return; }
 		showFormError('extensionsError', '');
 		showNotice('extensionsNotice', '');
 		$('extensionsFilter').value = '';
 		$('extensionsList').textContent = '';
 		$('extensionsList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
-		extensionsDialog.showModal();
 		$('extensionsFilter').focus();
 		loadExtensions();
 	});
 	$('extensionsRefresh').addEventListener('click', loadExtensions);
 	$('extensionsFilter').addEventListener('input', renderExtensions);
-	$('extensionsClose').addEventListener('click', function () { extensionsDialog.close(); });
 
 	// ----- DuckDB settings (resource limits for every user) -----
 
-	var settingsDialog = $('settingsDialog');
 	var settingsList = [];   // as last loaded from the server
 
 	var SETTING_GROUPS = {
@@ -2306,15 +2399,18 @@
 
 	$('adminSettings').addEventListener('click', function () {
 		closeAdminMenu();
+		if (openTab('settings')) {   // already open: keep unsaved values
+			var first = $('setFields').querySelector('input');
+			if (first) first.focus();
+			return;
+		}
 		showFormError('settingsError', '');
 		showNotice('settingsNotice', '');
 		$('settingsSave').disabled = true;
 		$('setFields').textContent = '';
 		$('setFields').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
-		settingsDialog.showModal();
 		loadSettings();
 	});
-	$('settingsCancel').addEventListener('click', function () { settingsDialog.close(); });
 
 	$('settingsForm').addEventListener('submit', function (event) {
 		event.preventDefault();
@@ -2350,7 +2446,7 @@
 		});
 	});
 
-	[usersDialog, deleteUserDialog, userRolesDialog, rolesDialog, deleteRoleDialog, privilegesDialog, settingsDialog, extensionsDialog, myExtDialog].forEach(function (d) {
+	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog, myExtDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 
@@ -2382,8 +2478,8 @@
 	}
 
 	function setEditor(px) {
-		var h = $('main').getBoundingClientRect().height;
-		$('main').style.setProperty('--editor-height', clamp(px, 110, Math.max(110, h - 140)) + 'px');
+		var h = $('queryPane').getBoundingClientRect().height;
+		$('queryPane').style.setProperty('--editor-height', clamp(px, 110, Math.max(110, h - 140)) + 'px');
 	}
 
 	function setStructure(px) {
@@ -2399,7 +2495,7 @@
 	});
 
 	drag($('splitV'), function (event) { setSide(event.clientX - $('workspace').getBoundingClientRect().left); });
-	drag($('splitH'), function (event) { setEditor(event.clientY - $('main').getBoundingClientRect().top); });
+	drag($('splitH'), function (event) { setEditor(event.clientY - $('queryPane').getBoundingClientRect().top); });
 
 	$('splitV').addEventListener('keydown', function (event) {
 		var width = $('side').getBoundingClientRect().width;
