@@ -46,7 +46,8 @@ public class UserExtensionsController {
 			return;
 		}
 		try (Connection conn = userConnections.open(login)) {
-			ctx.json(Map.of("extensions", userConnections.extensions().list(conn, login)));
+			// the connection opens the database (loading the user's extensions) so 'loaded' is current
+			ctx.json(Map.of("extensions", userConnections.extensions().list(login)));
 		} catch (Exception e) {
 			fail(ctx, "list", null, login, e);
 		}
@@ -69,9 +70,7 @@ public class UserExtensionsController {
 			return;
 		}
 		try {
-			try (Connection conn = userConnections.open(login)) {
-				userConnections.extensions().enable(conn, login, name);
-			}
+			userConnections.extensions().enable(login, name);
 			answer(ctx, login, name, true);
 		} catch (Exception e) {
 			fail(ctx, "load", name, login, e);
@@ -109,7 +108,7 @@ public class UserExtensionsController {
 	private void answer(Context ctx, String login, String name, boolean enabled) throws Exception {
 		Map<String, Object> out;
 		try (Connection conn = userConnections.open(login)) {
-			out = new LinkedHashMap<>(userConnections.extensions().find(conn, login, name));
+			out = new LinkedHashMap<>(userConnections.extensions().find(login, name));
 		} catch (java.sql.SQLException e) {
 			logger.info("'{}' changed extension {}; the database reopens later: {}", login, name, e.getMessage());
 			out = new LinkedHashMap<>();

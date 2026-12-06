@@ -52,10 +52,12 @@ public class UserExtensions {
 			+ "WHERE ur.username = e.username AND rp.privilege = ?)) ORDER BY e.extension";
 
 	private final Connection metadatadb;
+	private final UserDatabases userDatabases;
 	private final PrivilegeRepository privileges = new PrivilegeRepository();
 
-	public UserExtensions(Connection metadatadb) throws SQLException {
+	public UserExtensions(Connection metadatadb, UserDatabases userDatabases) throws SQLException {
 		this.metadatadb = metadatadb;
+		this.userDatabases = userDatabases;
 		try (Connection c = duplicate(); Statement st = c.createStatement()) {
 			st.execute(CREATE_TABLE);
 		}
@@ -108,15 +110,35 @@ public class UserExtensions {
 	}
 
 	/**
-	 * The extensions the user can choose from, as seen in its own database ({@code userConn}): every installed or
-	 * built-in extension, with {@code name, description, version, builtIn, loaded, enabled}.
+	 * Every extension DuckDB knows, with whether it is installed on the server: {@code name -> installed}. Read on the
+	 * metadata database, which is not sandboxed: a user's locked database cannot run {@code duckdb_extensions()}.
+	 * Installed extensions are shared by every database of the server.
 	 */
-	public List<Map<String, Object>> list(Connection userConn, String login) throws SQLException {
+	public Map<String, Boolean> installed() throws SQLException {
+		Map<String, Boolean> out = new LinkedHashMap<>();
+		try (Connection c = duplicate();
+				Statement st = c.createStatement();
+				ResultSet rs = st.executeQuery("SELECT extension_name, installed FROM duckdb_extensions()")) {
+			while (rs.next()) {
+				out.put(rs.getString(1), rs.getBoolean(2));
+			}
+		}
+		return out;
+	}
+
+	/**
+	 * The extensions the user can choose from: every installed or built-in extension, with {@code name, description,
+	 * version, builtIn, loaded, enabled}. Installed ones come from the metadata database, {@code loaded} from what was
+	 * loaded when the user's database was opened ({@link UserDatabases#loadedExtensions}).
+	 */
+	public List<Map<String, Object>> list(String login) throws SQLException {
 		Set<String> enabled = enabled(login);
+		Set<String> loaded = userDatabases.loadedExtensions(login);
 		List<Map<String, Object>> out = new ArrayList<>();
-		try (Statement st = userConn.createStatement();
-				ResultSet rs = st.executeQuery("SELECT extension_name, description, extension_version, install_mode, "
-						+ "installed, loaded FROM duckdb_extensions() WHERE installed ORDER BY extension_name")) {
+		try (Connection c = duplicate();
+				Statement st = c.createStatement();
+				ResultSet rs = st.executeQuery("SELECT extension_name, description, extension_version, install_mode "
+						+ "FROM duckdb_extensions() WHERE installed ORDER BY extension_name")) {
 			while (rs.next()) {
 				String name = rs.getString(1);
 				boolean builtIn = "STATICALLY_LINKED".equalsIgnoreCase(rs.getString(4));
@@ -125,7 +147,7 @@ public class UserExtensions {
 				m.put("description", rs.getString(2));
 				m.put("version", rs.getString(3));
 				m.put("builtIn", builtIn);
-				m.put("loaded", rs.getBoolean(6));
+				m.put("loaded", builtIn || loaded.contains(name));
 				m.put("enabled", builtIn || enabled.contains(name));
 				out.add(m);
 			}
@@ -137,13 +159,11 @@ public class UserExtensions {
 	 * Enables an extension for the login. It is loaded when the user's database is next opened, which its next
 	 * connection does (the list of extensions changed).
 	 *
-	 * @param userConn a connection to the user's database, to check the extension is installed
 	 * @throws NotFoundException   no installed extension has that name
 	 * @throws NotAllowedException a built-in extension (always loaded)
 	 */
-	public void enable(Connection userConn, String login, String name)
-			throws SQLException, NotFoundException, NotAllowedException {
-		Map<String, Object> ext = find(userConn, login, name);
+	public void enable(String login, String name) throws SQLException, NotFoundException, NotAllowedException {
+		Map<String, Object> ext = find(login, name);
 		if (Boolean.TRUE.equals(ext.get("builtIn"))) {
 			throw new NotAllowedException("'" + name + "' is built into DuckDB and always loaded");
 		}
@@ -174,10 +194,9 @@ public class UserExtensions {
 	}
 
 	/** One extension of {@link #list}. */
-	public Map<String, Object> find(Connection userConn, String login, String name)
-			throws SQLException, NotFoundException {
+	public Map<String, Object> find(String login, String name) throws SQLException, NotFoundException {
 		checkName(name);
-		for (Map<String, Object> e : list(userConn, login)) {
+		for (Map<String, Object> e : list(login)) {
 			if (name.equals(e.get("name"))) {
 				return e;
 			}

@@ -56,6 +56,11 @@ public class UserDatabases implements AutoCloseable {
 	private final Map<String, Profile> openProfile = new HashMap<>();
 	private final DuckDBSandbox sandbox;
 	private volatile ServerSettings settings;
+	/**
+	 * The extensions loaded in each entry of {@link #open}, read just before the lock: once locked, DuckDB refuses
+	 * {@code duckdb_extensions()} (it reads the extension directory). Nothing loads afterwards.
+	 */
+	private final Map<String, java.util.Set<String>> loadedAtOpen = new HashMap<>();
 
 	/** Extension names DuckDB uses; also keeps them safe in a {@code LOAD} statement. */
 	private static final Pattern EXTENSION = Pattern.compile("[a-z][a-z0-9_]{0,63}");
@@ -73,6 +78,24 @@ public class UserDatabases implements AutoCloseable {
 	 */
 	record Profile(boolean readOnly, List<String> allowedDirectories, List<String> extensions, long settingsVersion,
 			String sources) {
+	}
+
+	/**
+	 * The extensions loaded in the login's database, as read when it was opened (empty when it is not open). The
+	 * sandboxed database itself cannot list them.
+	 */
+	public java.util.Set<String> loadedExtensions(String login) throws SQLException {
+		DatabaseRegistry.Entry entry;
+		try (Connection meta = ((DuckDBConnection) metadatadb).duplicate()) {
+			entry = registry.find(meta, login);
+		}
+		if (entry == null) {
+			return java.util.Set.of();
+		}
+		String key = dir.resolve(entry.getDuckdbFile()).normalize().toString();
+		synchronized (this) {
+			return loadedAtOpen.getOrDefault(key, java.util.Set.of());
+		}
 	}
 
 	/** The sandbox every user database is locked down with. */
@@ -164,6 +187,7 @@ public class UserDatabases implements AutoCloseable {
 		Path file = databaseFile(username);
 		DuckDBConnection base = open.remove(file.toString());
 		openProfile.remove(file.toString());
+		loadedAtOpen.remove(file.toString());
 		if (base != null) {
 			base.close();
 		}
@@ -187,6 +211,7 @@ public class UserDatabases implements AutoCloseable {
 		}
 		DuckDBConnection base = open.remove(file.toString());
 		openProfile.remove(file.toString());
+		loadedAtOpen.remove(file.toString());
 		if (base != null) {
 			try {
 				base.close();
@@ -257,6 +282,7 @@ public class UserDatabases implements AutoCloseable {
 				logger.info("[user-db] {} changes from {} to {}, reopening it", file, current, profile);
 				open.remove(key);
 				openProfile.remove(key);
+				loadedAtOpen.remove(key);
 				try {
 					base.close();
 				} catch (SQLException e) {
@@ -424,6 +450,16 @@ public class UserDatabases implements AutoCloseable {
 		}
 		// the user's external sources (#39): ATTACH is refused after the lock as well
 		preLock.apply(conn);
+		java.util.Set<String> loaded = new TreeSet<>();
+		try (Statement stmt = conn.createStatement();
+				java.sql.ResultSet rs = stmt.executeQuery("SELECT extension_name FROM duckdb_extensions() WHERE loaded")) {
+			while (rs.next()) {
+				loaded.add(rs.getString(1));
+			}
+		} catch (SQLException e) {
+			logger.warn("[user-db] cannot list the extensions loaded for '{}': {}", username, e.getMessage());
+		}
+		loadedAtOpen.put(file.toString(), java.util.Collections.unmodifiableSet(loaded));
 		try {
 			sandbox.apply(conn, profile.allowedDirectories());
 		} catch (SQLException e) {
@@ -447,6 +483,7 @@ public class UserDatabases implements AutoCloseable {
 		}
 		open.clear();
 		openProfile.clear();
+		loadedAtOpen.clear();
 		logger.info("[user-db] all user databases closed");
 	}
 

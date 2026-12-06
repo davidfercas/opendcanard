@@ -60,7 +60,7 @@ public class UserConnections {
 		this.metadatadb = metadatadb;
 		this.userDatabases = userDatabases;
 		this.storages = storages;
-		this.extensions = new UserExtensions(metadatadb);
+		this.extensions = new UserExtensions(metadatadb, userDatabases);
 		this.sources = new SourceService(metadatadb, storages, userDatabases.sandbox());
 	}
 
