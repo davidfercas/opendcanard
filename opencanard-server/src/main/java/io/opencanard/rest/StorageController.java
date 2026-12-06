@@ -70,7 +70,7 @@ public class StorageController {
 		if (body == null) {
 			return;
 		}
-		handle(ctx, login -> {
+		manage(ctx, login -> {
 			StorageConfig created = storages.create(login, body);
 			Map<String, Object> out = describe(created, storages.isReadable(created));
 			ctx.status(201);
@@ -92,7 +92,7 @@ public class StorageController {
 		if (body == null) {
 			return;
 		}
-		handle(ctx, login -> {
+		manage(ctx, login -> {
 			StorageConfig updated = storages.update(login, ctx.pathParam("name"), body);
 			ctx.json(withRegistration(login, describe(updated, storages.isReadable(updated))));
 		});
@@ -106,7 +106,7 @@ public class StorageController {
 					@OpenApiResponse(status = "401", description = "Missing or invalid credentials"),
 					@OpenApiResponse(status = "404", description = "The user has no storage with that name") })
 	public void delete(Context ctx) {
-		handle(ctx, login -> {
+		manage(ctx, login -> {
 			storages.delete(login, ctx.pathParam("name"));
 			String warning = register(login);
 			if (warning == null) {
@@ -190,7 +190,7 @@ public class StorageController {
 		if (body == null) {
 			return;
 		}
-		handle(ctx, login -> {
+		manage(ctx, login -> {
 			Map<String, Object> out = new LinkedHashMap<>();
 			try {
 				out.put("message", storages.test(login, body));
@@ -201,6 +201,26 @@ public class StorageController {
 			}
 			ctx.json(out);
 		});
+	}
+
+	/**
+	 * {@link #handle} for a change: only for users who may manage their sources (#39), that is admins and users with
+	 * LOAD_EXTENSIONS and without READ_ONLY. Others answer 403; they still list and browse their storages.
+	 */
+	private void manage(Context ctx, Call call) {
+		String login = ctx.attribute("username");
+		try {
+			if (!connections.canManageSources(login)) {
+				error(ctx, 403, "Adding, changing or removing sources needs the privilege LOAD_EXTENSIONS and no "
+						+ "READ_ONLY privilege. Ask an admin.");
+				return;
+			}
+		} catch (Exception e) {
+			logger.error("Cannot read the privileges of '{}'", login, e);
+			error(ctx, 500, "Your privileges could not be read: " + e.getMessage());
+			return;
+		}
+		handle(ctx, call);
 	}
 
 	private void handle(Context ctx, Call call) {

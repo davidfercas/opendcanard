@@ -82,12 +82,12 @@
 				<div id="tree" class="tree" role="tree" aria-label="Databases"></div>
 			</section>
 
-			<div class="split split-h" id="splitSide" role="separator" aria-orientation="horizontal" aria-label="Resize storage panel" tabindex="0"></div>
+			<div class="split split-h" id="splitSide" role="separator" aria-orientation="horizontal" aria-label="Resize external sources panel" tabindex="0"></div>
 
-			<section class="side-bottom" id="storagePanel" aria-label="S3 storage">
+			<section class="side-bottom" id="storagePanel" aria-label="External sources">
 				<div class="side-head">
-					<span class="conn-label">S3 storage</span>
-					<button id="addStorageBtn" class="add-btn" type="button"><svg class="ico"><use href="#i-plus"/></svg>Add storage</button>
+					<span class="conn-label">External Sources</span>
+					<button id="addStorageBtn" class="add-btn" type="button" hidden><svg class="ico"><use href="#i-plus"/></svg>Add source</button>
 				</div>
 				<div id="storageList" class="storage-list"></div>
 			</section>
@@ -141,6 +141,68 @@
 		</main>
 	</div>
 </div>
+
+<!-- External source form: MySQL, PostgreSQL, SQLite, Delta (#39). S3 uses the storage form below. -->
+<dialog id="sourceDialog" class="dialog" aria-labelledby="sourceTitle">
+	<form id="sourceForm" method="dialog" novalidate autocomplete="off">
+		<h2 id="sourceTitle">Add source</h2>
+		<div class="fields">
+			<div class="field">
+				<label for="srcType">Type</label>
+				<select id="srcType" name="type">
+					<option value="S3">S3 storage</option>
+					<option value="MYSQL">MySQL</option>
+					<option value="POSTGRES">PostgreSQL</option>
+					<option value="SQLITE">SQLite</option>
+					<option value="DELTA">Delta Lake</option>
+				</select>
+			</div>
+			<div class="field">
+				<label for="srcName">Name</label>
+				<input id="srcName" name="name" spellcheck="false" placeholder="sales" required>
+				<span class="help">Its catalog name in SQL: <code>sales.public.orders</code>. Lower case, digits and _.</span>
+			</div>
+			<div class="field" data-for="net">
+				<label for="srcHost">Host</label>
+				<input id="srcHost" name="host" spellcheck="false" placeholder="db.example.com">
+			</div>
+			<div class="field" data-for="net">
+				<label for="srcPort">Port</label>
+				<input id="srcPort" name="port" type="number" min="1" max="65535" step="1" inputmode="numeric">
+			</div>
+			<div class="field" data-for="net">
+				<label for="srcDatabase">Database</label>
+				<input id="srcDatabase" name="database" spellcheck="false">
+			</div>
+			<div class="field" data-for="net">
+				<label for="srcUser">User</label>
+				<input id="srcUser" name="username" spellcheck="false" autocomplete="off">
+			</div>
+			<div class="field span2" data-for="net">
+				<label for="srcPassword">Password <span class="optional">optional</span></label>
+				<input id="srcPassword" name="password" type="password" autocomplete="new-password" spellcheck="false">
+				<span class="help" id="srcPasswordHelp">Stored encrypted. It is never shown again.</span>
+			</div>
+			<div class="field span2" data-for="path">
+				<label for="srcPath">Location</label>
+				<input id="srcPath" name="path" spellcheck="false">
+				<span class="help" id="srcPathHelp"></span>
+			</div>
+			<div class="field check span2" data-for="ro">
+				<label><input id="srcReadOnly" name="readOnly" type="checkbox" checked> Read-only</label>
+				<span class="help">Queries can read but not change the source.</span>
+			</div>
+		</div>
+		<p id="srcExtNote" class="storage-warning" role="status" hidden></p>
+		<p id="sourceError" class="form-error" role="alert" hidden></p>
+		<p id="sourceTestResult" class="test-result" role="status" hidden></p>
+		<div class="dialog-actions">
+			<button type="button" class="btn test-btn" id="sourceTest">Test connection</button>
+			<button type="button" class="btn" id="sourceCancel">Cancel</button>
+			<button type="submit" class="run" id="sourceSave">Save source</button>
+		</div>
+	</form>
+</dialog>
 
 <!-- Storage form -->
 <dialog id="storageDialog" class="dialog" aria-labelledby="storageTitle">

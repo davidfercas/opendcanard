@@ -83,6 +83,14 @@ public class ConsoleController {
 		}
 		out.put("readOnly", readOnly);
 		out.put("loadExtensions", loadExtensions);
+		boolean manageSources = admin;
+		try {
+			manageSources = userConnections.canManageSources(login);
+		} catch (java.sql.SQLException e) {
+			logger.warn("Cannot read the privileges of '{}': {}", login, e.getMessage());
+		}
+		// add, change and remove S3 storages and external sources (#39)
+		out.put("manageSources", manageSources);
 		out.put("historySize", historySize);
 		ctx.json(out);
 	}

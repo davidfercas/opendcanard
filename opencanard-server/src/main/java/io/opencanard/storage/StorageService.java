@@ -78,6 +78,11 @@ public class StorageService {
 		this.secrets = secrets;
 	}
 
+	/** The key that encrypts secrets; also used for the passwords of external sources (#39). */
+	public SecretBox secretBox() {
+		return secrets;
+	}
+
 	public List<StorageConfig> list(String login) throws SQLException {
 		try (Connection c = ((DuckDBConnection) metadatadb).duplicate()) {
 			return repository.list(c, login);

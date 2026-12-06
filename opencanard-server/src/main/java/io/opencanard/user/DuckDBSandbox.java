@@ -84,6 +84,11 @@ public final class DuckDBSandbox {
 						: " and " + String.join(", ", this.configuredDirectories));
 	}
 
+	/** The directories of {@code sandbox.allowed.directories}, each ending with {@code /}. */
+	public List<String> configuredDirectories() {
+		return configuredDirectories;
+	}
+
 	/** The sandbox for the comma-separated value of {@code sandbox.allowed.directories} (null or blank: none). */
 	public static DuckDBSandbox fromProperty(String commaSeparated) {
 		List<String> dirs = new ArrayList<>();

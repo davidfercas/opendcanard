@@ -17,6 +17,9 @@
 		queryId: null,            // id of the query this tab is running, to kill it
 		renderId: 0,
 		storages: [],
+		sources: [],          // MySQL, PostgreSQL, SQLite and Delta sources (#39)
+		sourceTypes: [],
+		manageSources: false, // may add, edit and remove sources (LOAD_EXTENSIONS and not READ_ONLY)
 		storageWarning: null,
 		bucket: {},               // storage name -> folder path -> { folders, files, nextToken, loading, error }
 		s3open: new Set(),
@@ -120,11 +123,15 @@
 		setRunning(false);
 		state.history = [];
 		state.storages = [];
+		state.sources = [];
+		state.sourceTypes = [];
+		state.manageSources = false;
 		state.storageWarning = null;
+		$('addStorageBtn').hidden = true;
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog', 'extensionsDialog', 'myExtDialog'].forEach(function (id) {
+		['queriesDialog', 'storageDialog', 'removeDialog', 'usersDialog', 'deleteUserDialog', 'userRolesDialog', 'rolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'settingsDialog', 'extensionsDialog', 'myExtDialog', 'sourceDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
 		});
@@ -199,6 +206,8 @@
 			$('adminMenu').hidden = !session.admin; // the server checks the role again on every call
 			$('myExtBtn').hidden = session.admin || !session.loadExtensions; // privilege LOAD_EXTENSIONS
 			$('connLabel').textContent = session.admin ? 'Metadata database' : session.readOnly ? 'Personal database (read-only)' : 'Personal database';
+			state.manageSources = !!session.manageSources; // the server checks it again on every change
+			$('addStorageBtn').hidden = !state.manageSources;
 			$('sql').focus();
 			loadStorages();
 			return loadCatalog(true);
@@ -406,6 +415,7 @@
 
 	function loadStorages() {
 		var epoch = state.epoch;
+		loadSources();
 		return api('/api/storages').then(function (list) {
 			if (epoch !== state.epoch) return;
 			state.storages = list;
@@ -426,9 +436,11 @@
 		if (state.storageWarning) {
 			box.appendChild(el('p', { class: 'storage-warning', role: 'status', text: state.storageWarning }));
 		}
-		if (state.storages.length === 0) {
+		if (state.storages.length === 0 && state.sources.length === 0) {
 			var empty = el('div', { class: 'storage-empty' }, [
-				el('p', { text: 'No storage yet. Add an S3 bucket to give this account access to your files.' })
+				el('p', { text: state.manageSources
+					? 'No source yet. Add an S3 bucket, a MySQL, PostgreSQL or SQLite database, or a Delta table.'
+					: 'No source yet. Adding sources needs the privilege LOAD_EXTENSIONS: ask an admin.' })
 			]);
 			box.appendChild(empty);
 			return;
@@ -457,15 +469,198 @@
 				if (state.s3open.has(storageKey)) state.s3open.delete(storageKey); else state.s3open.add(storageKey);
 				renderStorages();
 			});
-			box.appendChild(el('div', { class: 'storage' }, [main, el('div', { class: 'actions' }, [reload, edit, remove])]));
+			box.appendChild(el('div', { class: 'storage' }, [main, el('div', { class: 'actions' }, state.manageSources ? [reload, edit, remove] : [reload])]));
 			if (open) {
 				var rows = [];
 				bucketRows(s, '', 1, rows);
 				rows.forEach(function (r) { box.appendChild(r); });
 			}
 		});
-		box.appendChild(el('p', { class: 'storage-hint', text: 'Read files in SQL with s3://bucket/path, for example read_csv(\'s3://' + state.storages[0].bucket + '/file.csv\').' }));
+		if (state.storages.length) {
+			box.appendChild(el('p', { class: 'storage-hint', text: 'Read files in SQL with s3://bucket/path, for example read_csv(\'s3://' + state.storages[0].bucket + '/file.csv\').' }));
+		}
+		renderSourceItems(box);
 		box.scrollTop = scroll;
+	}
+
+	// ---------- external sources: MySQL, PostgreSQL, SQLite, Delta (#39) ----------
+
+	function loadSources() {
+		var epoch = state.epoch;
+		return api('/api/sources').then(function (data) {
+			if (epoch !== state.epoch) return;
+			state.sources = (data && data.sources) || [];
+			state.sourceTypes = (data && data.types) || [];
+			renderStorages();
+		}, function () {
+			if (epoch !== state.epoch) return;
+			state.sources = [];
+		});
+	}
+
+	function sourceWhere(s) {
+		if (s.type === 'MYSQL' || s.type === 'POSTGRES') {
+			return (s.username ? s.username + '@' : '') + s.host + ':' + s.port + (s.database ? '/' + s.database : '');
+		}
+		return s.path || '';
+	}
+
+	function renderSourceItems(box) {
+		if (!state.sources.length) return;
+		state.sources.forEach(function (s) {
+			var bad = s.status === 'error';
+			var line = bad ? s.error : s.typeLabel + (s.readOnly ? ' · read-only' : '') + ' · ' + sourceWhere(s);
+			var main = el('div', { class: 'storage-main source-main', title: s.typeLabel + ': ' + sourceWhere(s) + (bad ? '\n' + s.error : '') }, [
+				icon('i-db', 'kind'),
+				el('span', { class: 'text' }, [
+					el('span', { class: 's-name', text: s.name }),
+					el('span', { class: 's-url' + (bad ? ' bad' : ''), text: line })
+				])
+			]);
+			var actions = [];
+			if (state.manageSources) {
+				var edit = el('button', { type: 'button', class: 'icon-btn', title: 'Edit ' + s.name, 'aria-label': 'Edit ' + s.name }, [icon('i-edit')]);
+				var remove = el('button', { type: 'button', class: 'icon-btn', title: 'Remove ' + s.name, 'aria-label': 'Remove ' + s.name }, [icon('i-trash')]);
+				edit.addEventListener('click', function () { openSourceForm(s); });
+				remove.addEventListener('click', function () { openRemoveSource(s); });
+				actions = [edit, remove];
+			}
+			box.appendChild(el('div', { class: 'storage' }, [main, el('div', { class: 'actions' }, actions)]));
+		});
+		box.appendChild(el('p', { class: 'storage-hint', text: 'Query a source by its name, for example SELECT * FROM ' + state.sources[0].name + (state.sources[0].type === 'POSTGRES' ? '.public.' : '.') + 'my_table.' }));
+	}
+
+	var sourceDialog = $('sourceDialog');
+	var editingSource = null;
+
+	var PATH_HELP = {
+		SQLITE: 'Full path of the SQLite file on the server, inside the folders an admin allows.',
+		DELTA: 'Location of the Delta table, inside one of your S3 storages, for example s3://bucket/folder/table.'
+	};
+
+	function sourceType() { return $('srcType').value; }
+
+	function showSourceFields() {
+		var type = sourceType();
+		var net = type === 'MYSQL' || type === 'POSTGRES';
+		sourceDialog.querySelectorAll('[data-for]').forEach(function (f) {
+			var role = f.getAttribute('data-for');
+			f.hidden = role === 'net' ? !net : role === 'path' ? (type !== 'SQLITE' && type !== 'DELTA') : (type === 'DELTA' || type === 'S3');
+		});
+		$('srcName').closest('.field').hidden = type === 'S3';
+		$('srcPathHelp').textContent = PATH_HELP[type] || '';
+		$('srcPath').placeholder = type === 'DELTA' ? 's3://bucket/folder/table' : '/data/shared/file.sqlite';
+		if (net && !editingSource) {
+			var def = state.sourceTypes.filter(function (t) { return t.type === type; })[0];
+			if (def && (!$('srcPort').value || $('srcPort').value === '3306' || $('srcPort').value === '5432')) $('srcPort').value = String(def.defaultPort);
+		}
+		var info = state.sourceTypes.filter(function (t) { return t.type === type; })[0];
+		var note = $('srcExtNote');
+		note.hidden = !(info && !info.installed);
+		note.textContent = info && !info.installed ? 'The extension ' + info.extension + ' is not installed on the server. You can save the source, but it will not connect until an admin installs it (Administration › Extensions).' : '';
+		$('sourceTest').hidden = type === 'S3';
+		$('sourceSave').textContent = type === 'S3' ? 'Continue' : 'Save source';
+	}
+
+	function openSourceForm(source) {
+		editingSource = source || null;
+		$('sourceForm').reset();
+		showFormError('sourceError', '');
+		showSourceTest('', true);
+		$('sourceTitle').textContent = editingSource ? 'Edit ' + editingSource.name : 'Add source';
+		$('srcType').value = editingSource ? editingSource.type : 'S3';
+		$('srcType').disabled = !!editingSource;
+		$('srcName').value = editingSource ? editingSource.name : '';
+		$('srcName').disabled = !!editingSource;
+		$('srcHost').value = editingSource && editingSource.host || '';
+		$('srcPort').value = editingSource && editingSource.port ? String(editingSource.port) : '';
+		$('srcDatabase').value = editingSource && editingSource.database || '';
+		$('srcUser').value = editingSource && editingSource.username || '';
+		$('srcPath').value = editingSource && editingSource.path || '';
+		$('srcReadOnly').checked = editingSource ? !!editingSource.readOnly : true;
+		$('srcPassword').placeholder = editingSource && editingSource.hasPassword ? 'Leave empty to keep the current password' : '';
+		$('srcPasswordHelp').textContent = editingSource && editingSource.hasPassword ? 'A password is stored. Type a new one only to replace it.' : 'Stored encrypted. It is never shown again.';
+		// admins work on the shared metadata database: they add S3 storages only
+		Array.prototype.forEach.call($('srcType').options, function (o) { o.hidden = o.value !== 'S3' && !!(state.session && state.session.admin); });
+		$('sourceSave').disabled = false;
+		showSourceFields();
+		sourceDialog.showModal();
+		(editingSource ? ($('srcHost').closest('.field').hidden ? $('srcPath') : $('srcHost')) : $('srcType')).focus();
+	}
+
+	function readSourceForm() {
+		return {
+			name: editingSource ? editingSource.name : $('srcName').value.trim(),
+			type: sourceType(),
+			host: $('srcHost').value.trim(),
+			port: $('srcPort').value.trim(),
+			database: $('srcDatabase').value.trim(),
+			username: $('srcUser').value.trim(),
+			password: $('srcPassword').value,
+			path: $('srcPath').value.trim(),
+			readOnly: $('srcReadOnly').checked
+		};
+	}
+
+	function showSourceTest(message, ok) {
+		var box = $('sourceTestResult');
+		box.textContent = message || '';
+		box.hidden = !message;
+		box.className = 'test-result ' + (ok ? 'ok' : 'bad');
+	}
+
+	$('srcType').addEventListener('change', showSourceFields);
+	$('sourceForm').addEventListener('input', function () { showSourceTest('', true); });
+	$('sourceCancel').addEventListener('click', function () { sourceDialog.close(); });
+	sourceDialog.addEventListener('mousedown', function (event) { if (event.target === sourceDialog) sourceDialog.close(); });
+
+	$('sourceTest').addEventListener('click', function () {
+		showFormError('sourceError', '');
+		showSourceTest('Connecting…', true);
+		var btn = $('sourceTest');
+		btn.disabled = true;
+		api('/api/sources/test', { method: 'POST', body: readSourceForm() }).then(function (r) {
+			showSourceTest(r.message, r.ok);
+		}, function (e) {
+			showSourceTest(e.message, false);
+		}).then(function () { btn.disabled = false; });
+	});
+
+	$('sourceForm').addEventListener('submit', function (event) {
+		event.preventDefault();
+		showFormError('sourceError', '');
+		if (sourceType() === 'S3') {
+			// S3 keeps its own form
+			sourceDialog.close();
+			openStorageForm(null);
+			return;
+		}
+		var body = readSourceForm();
+		var save = $('sourceSave');
+		save.disabled = true;
+		var request = editingSource
+			? api('/api/sources/' + encodeURIComponent(editingSource.name), { method: 'PUT', body: body })
+			: api('/api/sources', { method: 'POST', body: body });
+		request.then(function (saved) {
+			state.storageWarning = saved && saved.pending ? saved.pending
+				: saved && saved.status === 'error' ? 'Saved "' + saved.name + '", but it did not connect: ' + saved.error
+				: null;
+			sourceDialog.close();
+			return loadSources();
+		}, function (e) {
+			showFormError('sourceError', e.message);
+		}).then(function () { save.disabled = false; });
+	});
+
+	function openRemoveSource(source) {
+		removing = { source: true, name: source.name };
+		$('removeTitle').textContent = 'Remove source';
+		$('removeConfirm').textContent = 'Remove source';
+		showFormError('removeError', '');
+		$('removeText').textContent = 'Remove the ' + source.typeLabel + ' source "' + source.name + '"? Its saved settings and password are deleted. Nothing changes in the source itself.';
+		$('removeConfirm').disabled = false;
+		removeDialog.showModal();
+		$('removeCancel').focus();
 	}
 
 	// ---------- bucket contents ----------
@@ -613,7 +808,7 @@
 		return body;
 	}
 
-	$('addStorageBtn').addEventListener('click', function () { openStorageForm(null); });
+	$('addStorageBtn').addEventListener('click', function () { openSourceForm(null); });
 
 	// Test connection: tries the values of the form without saving them
 	function showTest(message, ok) {
@@ -664,6 +859,8 @@
 
 	function openRemove(storage) {
 		removing = storage;
+		$('removeTitle').textContent = 'Remove storage';
+		$('removeConfirm').textContent = 'Remove storage';
 		showFormError('removeError', '');
 		$('removeText').textContent = 'Remove "' + storage.name + '" (' + storage.url + ')? Its saved keys are deleted. The files in the bucket are not touched.';
 		$('removeConfirm').disabled = false;
@@ -676,9 +873,10 @@
 		event.preventDefault();
 		var confirm = $('removeConfirm');
 		confirm.disabled = true;
-		api('/api/storages/' + encodeURIComponent(removing.name), { method: 'DELETE' }).then(function (done) {
-			state.storageWarning = done && done.warning ? done.warning : null;
-			delete state.bucket[removing.name];
+		var path = removing.source ? '/api/sources/' : '/api/storages/';
+		api(path + encodeURIComponent(removing.name), { method: 'DELETE' }).then(function (done) {
+			state.storageWarning = done && (done.warning || done.pending) ? (done.warning || done.pending) : null;
+			if (!removing.source) delete state.bucket[removing.name];
 			removeDialog.close();
 			return loadStorages();
 		}, function (e) {
@@ -1403,7 +1601,7 @@
 		showFormError('deleteUserError', '');
 		$('deleteUserTitle').textContent = 'Delete ' + u.username;
 		var files = u.databases || [];
-		$('deleteUserText').textContent = 'Delete the user "' + u.username + '"? Its roles and S3 storages are removed' +
+		$('deleteUserText').textContent = 'Delete the user "' + u.username + '"? Its roles and external sources are removed' +
 			(files.length ? ' and these database files are deleted from the data folder. This cannot be undone:' : '. This cannot be undone.');
 		var list = $('deleteUserFiles');
 		list.textContent = '';

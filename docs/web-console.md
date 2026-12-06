@@ -30,16 +30,26 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
 - **Read the results.** Column types are shown under the names, `NULL` is distinct from empty text,
   numbers are right-aligned. Copy or download the result as CSV.
 - **Change the structure.** After `CREATE`, `DROP`, `ALTER` or any multi-statement script the tree reloads.
-- **Clean start.** Signing in or out empties every panel and closes any open dialog: no error, result, tree or S3 storage message from the previous
+- **Clean start.** Signing in or out empties every panel and closes any open dialog: no error, result, tree or External Sources message from the previous
   session (or the previous user) stays on screen, and a query still running when you signed out is ignored
   when it finishes.
 - **Layout.** Drag the dividers (or focus one and use the arrow keys) to resize the panels. The theme button
   switches between light and dark; the first choice follows the system.
 
-## S3 storage
+## External Sources
 
-The lower half of the left panel lists the S3 storages of the signed-in user. Each user manages their own list,
-admins included; nobody sees another user's storages. **Add storage** opens a form:
+The lower half of the left panel, **External Sources**, lists the sources of the signed-in user: S3 storages and
+MySQL, PostgreSQL, SQLite and Delta Lake sources. Nobody sees another user's sources.
+
+**Who can change them.** Adding, editing and removing sources (S3 included) needs the privilege
+[`LOAD_EXTENSIONS`](authentication.md#privileges) and not `READ_ONLY`; admins can always manage their S3 storages.
+Other users see their existing sources and keep using them, but the panel has no **Add source** button and no edit
+or remove buttons for them.
+
+**Add source** opens a form with a **Type**: *S3 storage* continues to the S3 form below; the other types are
+described in [Database sources](#database-sources).
+
+### S3 storage
 
 | Field | Meaning |
 |-------|---------|
@@ -52,6 +62,42 @@ admins included; nobody sees another user's storages. **Add storage** opens a fo
 Use the pencil to edit a storage (leave the secret empty to keep the current one, or empty both fields to make it
 a public bucket) and the bin to remove it.
 Removing a storage deletes its saved keys only, never the files in the bucket.
+
+### Database sources
+
+A MySQL, PostgreSQL, SQLite or Delta source is attached to your database under its **name**, which becomes a
+catalog in SQL and in the structure tree:
+
+```sql
+SELECT * FROM sales.orders;              -- MySQL source "sales"
+SELECT * FROM crm.public.customers;      -- PostgreSQL source "crm"
+SELECT * FROM events;                    -- Delta source "events" (a single table)
+```
+
+| Type | Fields | Rules |
+|------|--------|-------|
+| MySQL | Host, Port (3306), Database, User, Password | Any host the server can reach. |
+| PostgreSQL | Host, Port (5432), Database, User, Password | Any host the server can reach. |
+| SQLite | Location: full path of the file on the server | Must be inside a folder of `sandbox.allowed.directories` ([Configuration](configuration.md)). |
+| Delta Lake | Location: `s3://bucket/folder/table` | Must be inside one of your S3 storages (or an allowed folder). Always read-only. |
+
+- **Name**: lower-case letters, digits and `_`, unique among your sources and S3 storages; not `main`, `memory`,
+  `system`, `temp` nor your user name.
+- **Read-only** (on by default): queries can read the source but not change it.
+- **Password**: stored encrypted with the storage key and never shown again; leave it empty when editing to keep it.
+- **Extension**: each type needs a DuckDB extension (`mysql_scanner`, `postgres_scanner`, `sqlite_scanner`,
+  `delta`) that an admin installs in Administration › Extensions. The form says when it is missing; the source is
+  saved but does not connect until it is installed. The server loads it for the source; the user does not need it
+  in its own Extensions list.
+- **Test connection** tries the values on a throwaway database without saving them.
+- **When it applies**: sources are attached when your database is opened, before the
+  [sandbox](authentication.md#duckdb-sandbox) locks it (after that, DuckDB refuses `ATTACH`). Adding, editing or
+  removing a source reopens your database; when queries of yours are still running, the change is saved and applies
+  once they finish. A source that cannot be attached (wrong password, host down, extension missing) shows its
+  error in the panel; your database and your other sources still work.
+- **ODBC** is not supported yet: DuckDB's ODBC extension has no `ATTACH` (see #39).
+- Admins work on the shared metadata database and add only S3 storages here; they can `ATTACH` other databases
+  in SQL themselves.
 
 ### Browsing a bucket and testing a connection
 
@@ -197,6 +243,11 @@ All calls need `Authorization: Bearer <token>` (or Basic credentials) and appear
 | `DELETE /api/storages/{name}` | remove one |
 | `GET /api/storages/{name}/objects?path=&token=` | folders and files of the bucket, one level |
 | `POST /api/storages/test` | try the values of a storage without saving; answers `{"ok": true, "message": "..."}` |
+| `GET /api/sources` | your MySQL, PostgreSQL, SQLite and Delta sources (never the password), whether you may change them (`canManage`) and the types with whether their extension is installed |
+| `POST /api/sources` | add one: `{"name", "type": "MYSQL", "host", "port", "database", "username", "password", "path", "readOnly"}` |
+| `PUT /api/sources/{name}` | change one; an empty `password` keeps the stored one, `"clearPassword": true` removes it |
+| `DELETE /api/sources/{name}` | remove one |
+| `POST /api/sources/test` | try the values of a source without saving; answers `{"ok": true, "message": "..."}` |
 
 `POST /api/query` answers:
 
@@ -218,7 +269,17 @@ A storage looks like this in responses (and in the body of POST and PUT, plus `s
 ```
 
 Storage calls answer 400 for an invalid field (the message says which), 404 for an unknown name and 409 for a
-name already in use.
+name already in use. Adding, changing, removing and testing storages and sources answer 403 without
+`LOAD_EXTENSIONS` or with `READ_ONLY` (`GET /api/session` tells the console in `manageSources`).
+
+A source looks like this in responses; `status` is `attached`, `error` (with `error`) or `pending` (the database
+was not opened with it yet), and a change answers `pending` with a note when running queries delay it:
+
+```json
+{ "name": "sales", "type": "MYSQL", "typeLabel": "MySQL", "extension": "mysql_scanner", "host": "db.example.com",
+  "port": 3306, "database": "shop", "username": "reader", "path": null, "readOnly": true, "hasPassword": true,
+  "status": "attached", "createdAt": "2026-12-06 11:00:00", "updatedAt": "2026-12-06 11:00:00" }
+```
 
 ## Files
 

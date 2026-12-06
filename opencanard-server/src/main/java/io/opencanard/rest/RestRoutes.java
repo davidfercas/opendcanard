@@ -16,10 +16,12 @@ public class RestRoutes {
 	private final SettingsController settings;
 	private final ExtensionsController extensions;
 	private final UserExtensionsController userExtensions;
+	private final SourcesController sources;
 
 	public RestRoutes(OpenCanardApiController controller, ConsoleController console, StorageController storages,
 			AdminController admin, SettingsController settings, ExtensionsController extensions,
-			UserExtensionsController userExtensions, AuthMiddleware authMiddleware) {
+			UserExtensionsController userExtensions, SourcesController sources, AuthMiddleware authMiddleware) {
+		this.sources = sources;
 		this.extensions = extensions;
 		this.userExtensions = userExtensions;
 		this.controller = controller;
@@ -85,6 +87,11 @@ public class RestRoutes {
 		routes.post("/api/queries/{id}/cancel", console::cancelQuery);
 
 		// S3 STORAGES of the logged-in user
+		routes.get("/api/sources", sources::list);
+		routes.post("/api/sources", sources::create);
+		routes.post("/api/sources/test", sources::test);
+		routes.put("/api/sources/{name}", sources::update);
+		routes.delete("/api/sources/{name}", sources::delete);
 		routes.get("/api/storages", storages::list);
 		routes.post("/api/storages", storages::create);
 		routes.post("/api/storages/test", storages::test);

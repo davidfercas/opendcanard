@@ -69,8 +69,15 @@ public class UserDatabases implements AutoCloseable {
 	 * @param extensions         the extensions loaded before the lock (privilege {@link Privileges#LOAD_EXTENSIONS}),
 	 *                           sorted
 	 * @param settingsVersion    the {@link ServerSettings#version} whose DuckDB settings were applied
+	 * @param sources            the {@link PreLock#fingerprint} of the user's external sources, attached before the lock
 	 */
-	record Profile(boolean readOnly, List<String> allowedDirectories, List<String> extensions, long settingsVersion) {
+	record Profile(boolean readOnly, List<String> allowedDirectories, List<String> extensions, long settingsVersion,
+			String sources) {
+	}
+
+	/** The sandbox every user database is locked down with. */
+	public DuckDBSandbox sandbox() {
+		return sandbox;
 	}
 
 	/** The resource settings applied to every database before it is locked (none: DuckDB's defaults). */
@@ -193,9 +200,9 @@ public class UserDatabases implements AutoCloseable {
 		return removed;
 	}
 
-	/** {@link #connect(String, boolean, List, List)} in read-write mode, without S3 storages nor extensions. */
+	/** {@link #connect(String, boolean, List, List, PreLock)} read-write, without storages, extensions nor sources. */
 	public Connection connect(String login) throws SQLException {
-		return connect(login, false, List.of(), List.of());
+		return connect(login, false, List.of(), List.of(), PreLock.NONE);
 	}
 
 	/**
@@ -214,11 +221,13 @@ public class UserDatabases implements AutoCloseable {
 	 * changed: both are applied before the lock.
 	 *
 	 * @param extensions the extensions to load (privilege {@link Privileges#LOAD_EXTENSIONS}); null or empty: none
+	 * @param preLock    the user's external sources, attached before the lock; null: none
 	 * @throws SQLException if the registered file is missing or lies outside the user databases directory, the file
 	 *                      is still in use with another access mode or sandbox, or the sandbox cannot be put in place
 	 */
-	public Connection connect(String login, boolean readOnly, List<String> storageScopes, List<String> extensions)
-			throws SQLException {
+	public Connection connect(String login, boolean readOnly, List<String> storageScopes, List<String> extensions,
+			PreLock preLock) throws SQLException {
+		PreLock hook = preLock == null ? PreLock.NONE : preLock;
 		if (login == null) {
 			return null;
 		}
@@ -237,7 +246,8 @@ public class UserDatabases implements AutoCloseable {
 
 		ServerSettings s = settings;
 		Profile profile = new Profile(readOnly, sandbox.allowedDirectories(storageScopes),
-				extensions == null ? List.of() : List.copyOf(new TreeSet<>(extensions)), s == null ? 0 : s.version());
+				extensions == null ? List.of() : List.copyOf(new TreeSet<>(extensions)), s == null ? 0 : s.version(),
+				hook.fingerprint());
 		DuckDBConnection base;
 		String key = file.toString();
 		synchronized (this) {
@@ -260,11 +270,11 @@ public class UserDatabases implements AutoCloseable {
 							+ "' is registered as " + file + " but the file does not exist");
 				}
 				try {
-					base = open(login, file, profile);
+					base = open(login, file, profile, hook);
 				} catch (SQLException e) {
 					throw new SQLException("The database '" + entry.getDatabaseName() + "' of '" + login
 							+ "' cannot be opened " + (readOnly ? "read-only" : "read-write")
-							+ ". If its access mode, storages, extensions or the server settings were just changed, queries "
+							+ ". If its access mode, sources, extensions or the server settings were just changed, queries "
 							+ "started before still hold it: try again when they finish (" + e.getMessage() + ")", e);
 				}
 				open.put(key, base);
@@ -355,7 +365,7 @@ public class UserDatabases implements AutoCloseable {
 		}
 	}
 
-	private DuckDBConnection open(String username, Path file, Profile profile) throws SQLException {
+	private DuckDBConnection open(String username, Path file, Profile profile, PreLock preLock) throws SQLException {
 		boolean readOnly = profile.readOnly();
 		DuckDBConnection conn = (DuckDBConnection) DriverManager
 				.getConnection(readOnly ? url(file) + ";access_mode=READ_ONLY" : url(file));
@@ -412,6 +422,8 @@ public class UserDatabases implements AutoCloseable {
 				logger.warn("[user-db] cannot load the extension {} for '{}': {}", extension, username, e.getMessage());
 			}
 		}
+		// the user's external sources (#39): ATTACH is refused after the lock as well
+		preLock.apply(conn);
 		try {
 			sandbox.apply(conn, profile.allowedDirectories());
 		} catch (SQLException e) {

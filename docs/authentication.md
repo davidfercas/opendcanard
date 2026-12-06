@@ -102,6 +102,9 @@ defined by the server (`io.opencanard.user.Privileges`):
     the queries it is running finish. That is also how an extension gets unloaded, which DuckDB cannot do in an open
     database.
   - It is **not applied to admins**: they manage extensions in Administration › Extensions.
+  - Together with not having `READ_ONLY`, it also lets the user add, edit and remove its
+    [External Sources](web-console.md#external-sources) (S3 storages and MySQL, PostgreSQL, SQLite and Delta
+    sources). Without it the user keeps using its existing sources but cannot change them.
 
 ### Creating users
 
@@ -221,7 +224,9 @@ Everything else is refused with `Permission Error: ... file system operations ar
 other files (`read_blob('metadata/jwt.key')`, `read_csv('/etc/passwd')`, `glob`), `ATTACH` of any other database
 (the metadata database, another user's file, a new file), `COPY ... TO` and `EXPORT DATABASE` elsewhere,
 `http(s)://` URLs, `INSTALL` and `LOAD` of extensions (the ones a user enabled with
-[`LOAD_EXTENSIONS`](#privileges) are loaded before the lock), and persistent secrets. The configuration is locked
+[`LOAD_EXTENSIONS`](#privileges) are loaded before the lock), and persistent secrets. The user's
+[database sources](web-console.md#database-sources) (MySQL, PostgreSQL, SQLite, Delta) are attached before the lock
+too, so they work although `ATTACH` is refused afterwards. The configuration is locked
 (`lock_configuration`), so a query cannot undo any of this, and the server checks the settings in
 `duckdb_settings()` before handing out a connection: if they are not in place, the database is not opened.
 

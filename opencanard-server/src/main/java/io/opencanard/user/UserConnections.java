@@ -9,6 +9,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBConnection;
 
+import io.opencanard.sources.SourceService;
 import io.opencanard.storage.StorageConfig;
 import io.opencanard.storage.StorageSecrets;
 import io.opencanard.storage.StorageService;
@@ -52,6 +53,7 @@ public class UserConnections {
 	private final UserRepository userRepository = new UserRepository();
 	private final PrivilegeRepository privileges = new PrivilegeRepository();
 	private final UserExtensions extensions;
+	private final SourceService sources;
 
 	public UserConnections(Connection metadatadb, UserDatabases userDatabases, StorageService storages)
 			throws SQLException {
@@ -59,11 +61,29 @@ public class UserConnections {
 		this.userDatabases = userDatabases;
 		this.storages = storages;
 		this.extensions = new UserExtensions(metadatadb);
+		this.sources = new SourceService(metadatadb, storages, userDatabases.sandbox());
 	}
 
 	/** The extensions users with {@link Privileges#LOAD_EXTENSIONS} chose to load. */
 	public UserExtensions extensions() {
 		return extensions;
+	}
+
+	/** The external sources (MySQL, PostgreSQL, SQLite, Delta) of the users (#39). */
+	public SourceService sources() {
+		return sources;
+	}
+
+	/**
+	 * True when the login may add, change and remove its external sources and S3 storages (#39): admins always;
+	 * other users need {@link Privileges#LOAD_EXTENSIONS} and not {@link Privileges#READ_ONLY}. Others keep using the
+	 * sources they have.
+	 */
+	public boolean canManageSources(String login) throws SQLException {
+		if (isAdmin(login)) {
+			return true;
+		}
+		return !isReadOnly(login) && extensions.allowed(login);
 	}
 
 	/** A new connection to the database of the login. The caller must close it. */
@@ -96,7 +116,9 @@ public class UserConnections {
 		boolean readOnly = isReadOnly(login);
 		// the extensions the user enabled (privilege LOAD_EXTENSIONS) are loaded when the database is opened, before
 		// the sandbox locks it; a change of the list reopens it
-		Connection personal = userDatabases.connect(login, readOnly, storageScopes(login), extensions.toLoad(login));
+		// the external sources (#39) are attached before the lock as well
+		Connection personal = userDatabases.connect(login, readOnly, storageScopes(login), extensions.toLoad(login),
+				sources.preLock(login));
 		if (personal == null) {
 			throw new NoDatabaseException("No database is registered for '" + login + "' in opencanard_databases");
 		}
