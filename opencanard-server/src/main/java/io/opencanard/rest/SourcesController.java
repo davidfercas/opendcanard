@@ -75,6 +75,30 @@ public class SourcesController {
 		});
 	}
 
+	@OpenApi(path = "/api/sources/{name}/catalog", methods = HttpMethod.GET, summary = "Schemas and tables of a source",
+			description = "The structure of one source, in the shape of /api/catalog (databases -> schemas -> tables). "
+					+ "Columns come from /api/columns?catalog=<name>&schema=&table=. 409 when the source is not attached.",
+			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Console" },
+			pathParams = { @OpenApiParam(name = "name", required = true) },
+			responses = { @OpenApiResponse(status = "200", description = "{databases: [...]}"),
+					@OpenApiResponse(status = "404", description = "No such source"),
+					@OpenApiResponse(status = "409", description = "The source is not attached; the message says why") })
+	public void catalog(Context ctx) {
+		String name = ctx.pathParam("name");
+		handle(ctx, login -> {
+			SourceService service = userConnections.sources();
+			Source source = service.get(login, name);
+			try (Connection conn = userConnections.open(login)) {
+				Map<String, Object> described = service.describe(source);
+				if ("error".equals(described.get("status"))) {
+					error(ctx, 409, String.valueOf(described.get("error")));
+					return;
+				}
+				ctx.json(io.opencanard.console.CatalogReader.catalog(conn, null, name));
+			}
+		});
+	}
+
 	@OpenApi(path = "/api/sources", methods = HttpMethod.POST, summary = "Add an external source",
 			description = "Body: {name, type (MYSQL, POSTGRES, SQLITE, DELTA), host, port, database, username, password, "
 					+ "path, readOnly}. Needs LOAD_EXTENSIONS and not READ_ONLY.",

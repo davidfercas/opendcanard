@@ -28,13 +28,37 @@ public final class CatalogReader {
 	private CatalogReader() {
 	}
 
+	private static String literal(String value) {
+		return "'" + value.replace("'", "''") + "'";
+	}
+
 	public static Map<String, Object> catalog(Connection conn) throws SQLException {
+		return catalog(conn, java.util.List.of(), null);
+	}
+
+	/**
+	 * The catalog without the databases in {@code exclude}, or only the database {@code only} when it is not null.
+	 * The user's external sources (#39) are excluded from the structure tree and read one at a time for the External
+	 * Sources panel: filtering in SQL also keeps the tree from querying every remote database.
+	 */
+	public static Map<String, Object> catalog(Connection conn, java.util.Collection<String> exclude, String only)
+			throws SQLException {
+		String filter = HIDE_INTERNAL;
+		if (only != null) {
+			filter = " = " + literal(only);
+		} else if (exclude != null && !exclude.isEmpty()) {
+			StringBuilder b = new StringBuilder(" NOT IN ('system', 'temp'");
+			for (String name : exclude) {
+				b.append(", ").append(literal(name));
+			}
+			filter = b.append(')').toString();
+		}
 		// database -> schema -> node, in alphabetical order
 		Map<String, Map<String, Map<String, Object>>> tree = new TreeMap<>();
 
 		try (Statement st = conn.createStatement();
 				ResultSet rs = st.executeQuery("SELECT catalog_name, schema_name FROM information_schema.schemata"
-						+ " WHERE catalog_name" + HIDE_INTERNAL + " ORDER BY 1, 2")) {
+						+ " WHERE catalog_name" + filter + " ORDER BY 1, 2")) {
 			while (rs.next()) {
 				schemaNode(tree, rs.getString(1), rs.getString(2));
 			}
@@ -42,7 +66,7 @@ public final class CatalogReader {
 
 		try (Statement st = conn.createStatement();
 				ResultSet rs = st.executeQuery("SELECT table_catalog, table_schema, table_name, table_type"
-						+ " FROM information_schema.tables WHERE table_catalog" + HIDE_INTERNAL + " ORDER BY 1, 2, 3")) {
+						+ " FROM information_schema.tables WHERE table_catalog" + filter + " ORDER BY 1, 2, 3")) {
 			while (rs.next()) {
 				Map<String, Object> table = new LinkedHashMap<>();
 				table.put("name", rs.getString(3));
@@ -54,7 +78,7 @@ public final class CatalogReader {
 		// duckdb_indexes() does not exist in every build; the tree is useful without it
 		try (Statement st = conn.createStatement();
 				ResultSet rs = st.executeQuery("SELECT database_name, schema_name, table_name, index_name, is_unique"
-						+ " FROM duckdb_indexes() ORDER BY 1, 2, 3, 4")) {
+						+ " FROM duckdb_indexes() WHERE database_name" + filter + " ORDER BY 1, 2, 3, 4")) {
 			while (rs.next()) {
 				Map<String, Object> index = new LinkedHashMap<>();
 				index.put("name", rs.getString(4));

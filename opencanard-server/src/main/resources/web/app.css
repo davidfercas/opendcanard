@@ -367,5 +367,3 @@ table.grid.queries { width: 100%; table-layout: fixed; }
 .grid.roles td.r-desc .priv-tag { margin-top: 3px; }
 .role-check .via { color: var(--muted); font-size: 12px; font-style: italic; }
 
-/* External sources (#39): database sources in the External Sources panel */
-.storage .source-main { cursor: default; }
