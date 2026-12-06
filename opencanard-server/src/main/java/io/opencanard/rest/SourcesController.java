@@ -152,15 +152,12 @@ public class SourcesController {
 
 	/** The types the user can add, with whether their extension is installed on the server. */
 	private List<Map<String, Object>> types(String login) {
+		// read on the metadata database: the user's sandboxed database cannot run duckdb_extensions()
 		Map<String, Boolean> installed = new LinkedHashMap<>();
-		try (Connection c = userConnections.open(login);
-				java.sql.Statement st = c.createStatement();
-				java.sql.ResultSet rs = st.executeQuery("SELECT extension_name, installed FROM duckdb_extensions()")) {
-			while (rs.next()) {
-				installed.put(rs.getString(1), rs.getBoolean(2));
-			}
+		try {
+			installed = userConnections.extensions().installed();
 		} catch (SQLException e) {
-			logger.debug("Cannot list the extensions for '{}': {}", login, e.getMessage());
+			logger.warn("Cannot list the installed extensions: {}", e.getMessage());
 		}
 		List<Map<String, Object>> out = new ArrayList<>();
 		for (SourceType t : SourceType.values()) {
