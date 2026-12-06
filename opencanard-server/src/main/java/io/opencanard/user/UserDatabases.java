@@ -412,6 +412,14 @@ public class UserDatabases implements AutoCloseable {
 			}
 		}
 		try (Statement stmt = conn.createStatement()) {
+			// First of all: DuckDB refuses to change this once anything has touched the secret manager (the S3
+			// secrets of Delta sources, the MySQL / PostgreSQL secrets of #39), so the sandbox could not set it later
+			stmt.execute("SET allow_persistent_secrets = false");
+		} catch (SQLException e) {
+			conn.close();
+			throw new SQLException("Cannot prepare the database of '" + username + "': " + e.getMessage(), e);
+		}
+		try (Statement stmt = conn.createStatement()) {
 			// Not needed for Arrow streaming (the JDBC driver exports Arrow itself) and not published for DuckDB 2.0:
 			// loaded when available, a failure is only logged
 			stmt.execute("INSTALL arrow;");
@@ -448,8 +456,13 @@ public class UserDatabases implements AutoCloseable {
 				logger.warn("[user-db] cannot load the extension {} for '{}': {}", extension, username, e.getMessage());
 			}
 		}
-		// the user's external sources (#39): ATTACH is refused after the lock as well
-		preLock.apply(conn);
+		// the user's external sources (#39): ATTACH is refused after the lock as well. A source that fails never keeps
+		// the user out of its database
+		try {
+			preLock.apply(conn);
+		} catch (RuntimeException e) {
+			logger.error("[user-db] the external sources of '{}' could not be attached: {}", username, e.getMessage(), e);
+		}
 		java.util.Set<String> loaded = new TreeSet<>();
 		try (Statement stmt = conn.createStatement();
 				java.sql.ResultSet rs = stmt.executeQuery("SELECT extension_name FROM duckdb_extensions() WHERE loaded")) {

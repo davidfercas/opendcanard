@@ -76,6 +76,34 @@ public class ExtensionsController {
 		}
 	}
 
+	@OpenApi(path = "/management/extensions/{name}/load", methods = HttpMethod.POST,
+			summary = "Load a DuckDB extension in the metadata database",
+			description = "Runs LOAD <name> in the metadata database, which admins query. It stays loaded until the server "
+					+ "restarts (DuckDB cannot unload). Users load extensions in their own database with the privilege "
+					+ "LOAD_EXTENSIONS. Answers the extension. Requires the admin role.",
+			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Management" },
+			pathParams = { @OpenApiParam(name = "name", required = true) },
+			responses = { @OpenApiResponse(status = "200", description = "The extension"),
+					@OpenApiResponse(status = "400", description = "Not installed, or DuckDB could not load it"),
+					@OpenApiResponse(status = "403", description = "User does not have the admin role"),
+					@OpenApiResponse(status = "404", description = "DuckDB has no such extension") })
+	public void load(Context ctx) {
+		requireAdmin(ctx);
+		String name = ctx.pathParam("name");
+		try {
+			ctx.json(extensions.load(name, ctx.attribute("username")));
+		} catch (NotFoundException e) {
+			throw new NotFoundResponse(e.getMessage());
+		} catch (NotAllowedException e) {
+			throw new BadRequestResponse(e.getMessage());
+		} catch (java.sql.SQLException e) {
+			throw new BadRequestResponse("DuckDB could not load '" + name + "': " + e.getMessage());
+		} catch (Exception e) {
+			logger.error("Loading the extension '{}' failed", name, e);
+			ctx.status(500).json(Map.of("title", "The extension could not be loaded: " + e.getMessage()));
+		}
+	}
+
 	@OpenApi(path = "/management/extensions/{name}", methods = HttpMethod.DELETE,
 			summary = "Uninstall a DuckDB extension",
 			description = "Removes the extension file from DuckDB's extension directory (DuckDB has no UNINSTALL). "

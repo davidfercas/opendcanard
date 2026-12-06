@@ -2025,13 +2025,43 @@
 			if (x.description) name.appendChild(el('span', { class: 'desc', text: x.description }));
 			tr.appendChild(name);
 			tr.appendChild(el('td', { class: 'e-version', text: x.version || '—' }));
-			tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—' }));
+			var loadedCell = el('td', { class: 'e-loaded' });
+			if (x.loaded) {
+				loadedCell.textContent = 'Loaded';
+			} else if (x.installed && !busy) {
+				// admins load in the metadata database; users load in their own with LOAD_EXTENSIONS
+				var loadBtn = el('button', { type: 'button', class: 'btn small', text: 'Load', title: 'Load ' + x.name + ' in the metadata database until the server restarts' });
+				loadBtn.addEventListener('click', function () { loadExtension(x); });
+				loadedCell.appendChild(loadBtn);
+			} else {
+				loadedCell.textContent = '—';
+			}
+			tr.appendChild(loadedCell);
 			var path = el('td', { class: 'e-path', text: x.installPath || (x.builtIn ? '(in DuckDB)' : '—') });
 			if (x.installPath) path.title = x.installPath;
 			tr.appendChild(path);
 			tbody.appendChild(tr);
 		});
 		box.appendChild(el('table', { class: 'grid queries extensions' }, [el('thead', {}, [head]), tbody]));
+	}
+
+	function loadExtension(x) {
+		showFormError('extensionsError', '');
+		showNotice('extensionsNotice', '');
+		extensionsBusy[x.name] = true;
+		renderExtensions();
+		var epoch = state.epoch;
+		api('/management/extensions/' + encodeURIComponent(x.name) + '/load', { method: 'POST' }).then(function (updated) {
+			if (epoch !== state.epoch) return;
+			extensionsList = extensionsList.map(function (e) { return e.name === x.name ? updated : e; });
+			showNotice('extensionsNotice', x.name + ' is loaded in the metadata database until the server restarts. Users load it in their own database from their Extensions menu (privilege LOAD_EXTENSIONS).');
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			showFormError('extensionsError', adminError(e));
+		}).then(function () {
+			delete extensionsBusy[x.name];
+			if (epoch === state.epoch) renderExtensions();
+		});
 	}
 
 	function toggleExtension(x, install) {

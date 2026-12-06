@@ -33,6 +33,7 @@ not checked against a running instance.
 | `GET` | `/management/extensions` | admin | Lists the DuckDB extensions. See [Extensions](#extensions). |
 | `PUT` | `/management/extensions/{name}` | admin | Installs an extension. |
 | `DELETE` | `/management/extensions/{name}` | admin | Uninstalls an extension (removes its file). |
+| `POST` | `/management/extensions/{name}/load` | admin | Loads an installed extension in the metadata database, until the server restarts. |
 | `POST` | `/management/shutdown` | any authenticated user | Stops the server process immediately. |
 
 Error responses: `401` for missing or invalid credentials, `403` when the `admin` role is required and
