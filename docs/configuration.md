@@ -38,6 +38,16 @@ installation directory themselves.
 | `jwt.secret` | *(not set)* | Key that signs the JWTs of the REST login, at least 32 bytes. When not set (and `OPENCANARD_JWT_SECRET` is not set either), a random key is created in `metadata/jwt.key` on the first start. See [JWT signing key](authentication.md#jwt-signing-key). |
 | `jwt.expiry.minutes` | `60` | Lifetime of a JWT, in minutes. |
 | `console.history.size` | `10` | Past queries kept per user in the web console's **History** (0 turns it off, at most 100). |
+| `sandbox.allowed.directories` | *(not set)* | Comma-separated directories (absolute paths) or URL prefixes that the queries of every non-admin user may read and write, besides its own database and S3 storages, for example `/data/events/`. Everything else is refused, see [DuckDB sandbox](authentication.md#duckdb-sandbox). |
+These properties are present in the sample file but **are not read by the server yet**:
+
+| Property | Note |
+| --- | --- |
+| `tls.enabled`, `tls.certFile`, `tls.keyFile` | The Flight server always starts without TLS. See [Authentication and security](authentication.md#tls). |
+| `log.level`, `log.file` | Logging is configured only in `conf/log4j2.xml`. |
+
+`arrow.memory.mb` appears twice in the sample file; the value is the same in both places, so the
+duplicate can be deleted.
 | `duckdb.memory_limit` | *(not set: 80% of the RAM)* | Most memory each database may use, such as `4GB` or `50%`. See [Resource limits](#resource-limits). |
 | `duckdb.threads` | *(not set: all cores)* | Most CPU threads each database may use. |
 | `duckdb.temp_directory` | *(not set: `<file>.tmp` next to each database)* | Where queries spill data that does not fit in memory; each database gets its own subfolder. A relative path is inside `data/`. |
