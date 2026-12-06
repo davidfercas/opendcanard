@@ -96,47 +96,164 @@
 		<div class="split split-v" id="splitV" role="separator" aria-orientation="vertical" aria-label="Resize structure panel" tabindex="0"></div>
 
 		<main class="main" id="main">
-			<section class="editor-wrap" id="editorWrap" aria-label="SQL editor">
-				<div class="toolbar">
-					<button id="runBtn" class="run" type="button"><svg class="ico"><use href="#i-play"/></svg>Run</button>
-					<button id="killBtn" class="btn kill" type="button" hidden title="Stop the query that is running"><svg class="ico"><use href="#i-stop"/></svg>Kill</button>
-					<div class="history" id="history">
-						<button id="historyBtn" class="tool-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="historyMenu" title="Recent queries"><svg class="ico"><use href="#i-history"/></svg>History</button>
-						<div id="historyMenu" class="history-menu" hidden>
-							<div class="history-head">
-								<span id="historyTitle">Recent queries</span>
-								<button id="historyClear" class="link-btn" type="button">Clear</button>
-							</div>
-							<ol id="historyList" class="history-list" aria-labelledby="historyTitle"></ol>
-						</div>
-					</div>
-					<span class="hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs the selection, or everything</span>
-					<span class="bar-spacer"></span>
-					<button id="queriesBtn" class="btn queries-btn" type="button" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
-					<label for="maxRows" class="inline-label">Row limit</label>
-					<select id="maxRows">
-						<option value="100">100</option>
-						<option value="1000" selected>1,000</option>
-						<option value="10000">10,000</option>
-						<option value="100000">100,000</option>
-					</select>
+			<!-- Tabs (#40): Query is always there; Administration pages open as closable tabs next to it -->
+			<div class="tabs" id="tabBar" role="tablist" aria-label="Console pages">
+				<div class="tab" data-tab="query" role="presentation">
+					<button id="tabQuery" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="queryPane"><svg class="ico"><use href="#i-play"/></svg>Query</button>
 				</div>
-				<div class="editor">
-					<pre id="hl" class="editor-layer" aria-hidden="true"><code></code></pre>
-					<textarea id="sql" class="editor-layer" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="SQL" placeholder="Write SQL here, for example: SELECT * FROM information_schema.tables;"></textarea>
+				<div class="tab" data-tab="users" role="presentation" hidden>
+					<button id="tabUsers" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="usersPage" tabindex="-1"><svg class="ico"><use href="#i-users"/></svg>Users</button>
+					<button class="tab-close" type="button" data-close="users" title="Close Users" aria-label="Close Users">&times;</button>
+				</div>
+				<div class="tab" data-tab="roles" role="presentation" hidden>
+					<button id="tabRoles" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="rolesPage" tabindex="-1"><svg class="ico"><use href="#i-shield"/></svg>Roles</button>
+					<button class="tab-close" type="button" data-close="roles" title="Close Roles" aria-label="Close Roles">&times;</button>
+				</div>
+				<div class="tab" data-tab="settings" role="presentation" hidden>
+					<button id="tabSettings" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="settingsPage" tabindex="-1"><svg class="ico"><use href="#i-sliders"/></svg>DuckDB settings</button>
+					<button class="tab-close" type="button" data-close="settings" title="Close DuckDB settings" aria-label="Close DuckDB settings">&times;</button>
+				</div>
+				<div class="tab" data-tab="extensions" role="presentation" hidden>
+					<button id="tabExtensions" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extensionsPage" tabindex="-1"><svg class="ico"><use href="#i-plug"/></svg>Extensions</button>
+					<button class="tab-close" type="button" data-close="extensions" title="Close Extensions" aria-label="Close Extensions">&times;</button>
+				</div>
+			</div>
+
+			<div class="pane query-pane" id="queryPane" role="tabpanel" aria-labelledby="tabQuery">
+				<section class="editor-wrap" id="editorWrap" aria-label="SQL editor">
+					<div class="toolbar">
+						<button id="runBtn" class="run" type="button"><svg class="ico"><use href="#i-play"/></svg>Run</button>
+						<button id="killBtn" class="btn kill" type="button" hidden title="Stop the query that is running"><svg class="ico"><use href="#i-stop"/></svg>Kill</button>
+						<div class="history" id="history">
+							<button id="historyBtn" class="tool-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="historyMenu" title="Recent queries"><svg class="ico"><use href="#i-history"/></svg>History</button>
+							<div id="historyMenu" class="history-menu" hidden>
+								<div class="history-head">
+									<span id="historyTitle">Recent queries</span>
+									<button id="historyClear" class="link-btn" type="button">Clear</button>
+								</div>
+								<ol id="historyList" class="history-list" aria-labelledby="historyTitle"></ol>
+							</div>
+						</div>
+						<span class="hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs the selection, or everything</span>
+						<span class="bar-spacer"></span>
+						<button id="queriesBtn" class="btn queries-btn" type="button" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
+						<label for="maxRows" class="inline-label">Row limit</label>
+						<select id="maxRows">
+							<option value="100">100</option>
+							<option value="1000" selected>1,000</option>
+							<option value="10000">10,000</option>
+							<option value="100000">100,000</option>
+						</select>
+					</div>
+					<div class="editor">
+						<pre id="hl" class="editor-layer" aria-hidden="true"><code></code></pre>
+						<textarea id="sql" class="editor-layer" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="SQL" placeholder="Write SQL here, for example: SELECT * FROM information_schema.tables;"></textarea>
+					</div>
+				</section>
+
+				<div class="split split-h" id="splitH" role="separator" aria-orientation="horizontal" aria-label="Resize editor" tabindex="0"></div>
+
+				<section class="results" id="results" aria-label="Result" aria-live="polite">
+					<div class="result-head">
+						<span id="resultStatus" class="result-status">Nothing run yet</span>
+						<span class="bar-spacer"></span>
+						<button id="copyBtn" class="link-btn" type="button" hidden>Copy as CSV</button>
+						<button id="csvBtn" class="link-btn" type="button" hidden>Download CSV</button>
+					</div>
+					<div id="resultBody" class="result-body"></div>
+				</section>
+			</div>
+
+			<!-- Administration: users (tab, #40) -->
+			<section id="usersPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabUsers" hidden>
+				<div class="page-body">
+					<div class="dialog-head">
+						<h2 id="usersTitle">Users</h2>
+						<span id="usersCount" class="dialog-sub"></span>
+						<span class="bar-spacer"></span>
+						<button id="usersRefresh" class="icon-btn" type="button" title="Reload users" aria-label="Reload users"><svg class="ico"><use href="#i-refresh"/></svg></button>
+					</div>
+					<form id="newUserForm" class="new-user" novalidate autocomplete="off">
+						<div class="field">
+							<label for="nuName">User name</label>
+							<input id="nuName" name="username" maxlength="64" spellcheck="false" autocomplete="off" required>
+						</div>
+						<div class="field">
+							<label for="nuPass">Password</label>
+							<input id="nuPass" name="password" type="password" autocomplete="new-password" required>
+						</div>
+						<button type="submit" class="run" id="nuCreate"><svg class="ico"><use href="#i-plus"/></svg>Create user</button>
+						<fieldset class="role-picker span-all" id="nuRoles">
+							<legend>Roles</legend>
+						</fieldset>
+						<span class="help span-all">Letters, digits, '_' and '-', up to 64 characters. Every user gets its own database file in the data folder; users with the role admin work on the metadata database. Use Privileges on a user (or on a role) to grant READ_ONLY.</span>
+					</form>
+					<p id="usersError" class="form-error" role="alert" hidden></p>
+					<p id="usersNotice" class="test-result ok" role="status" hidden></p>
+					<div id="usersList" class="queries-list" aria-live="polite"></div>
 				</div>
 			</section>
 
-			<div class="split split-h" id="splitH" role="separator" aria-orientation="horizontal" aria-label="Resize editor" tabindex="0"></div>
-
-			<section class="results" id="results" aria-label="Result" aria-live="polite">
-				<div class="result-head">
-					<span id="resultStatus" class="result-status">Nothing run yet</span>
-					<span class="bar-spacer"></span>
-					<button id="copyBtn" class="link-btn" type="button" hidden>Copy as CSV</button>
-					<button id="csvBtn" class="link-btn" type="button" hidden>Download CSV</button>
+			<!-- Administration: roles (tab, #40) -->
+			<section id="rolesPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabRoles" hidden>
+				<div class="page-body">
+					<div class="dialog-head">
+						<h2 id="rolesTitle">Roles</h2>
+						<span id="rolesCount" class="dialog-sub"></span>
+						<span class="bar-spacer"></span>
+						<button id="rolesRefresh" class="icon-btn" type="button" title="Reload roles" aria-label="Reload roles"><svg class="ico"><use href="#i-refresh"/></svg></button>
+					</div>
+					<form id="roleForm" class="new-user role-form" novalidate autocomplete="off">
+						<div class="field">
+							<label for="roName">Name</label>
+							<input id="roName" name="name" maxlength="64" spellcheck="false" autocomplete="off" required>
+						</div>
+						<div class="field">
+							<label for="roDesc">Description</label>
+							<input id="roDesc" name="description" maxlength="256" autocomplete="off">
+						</div>
+						<button type="button" class="btn" id="roCancelEdit" hidden>Cancel</button>
+						<button type="submit" class="run" id="roSave"><svg class="ico"><use href="#i-plus"/></svg><span>Create role</span></button>
+						<span class="help span-all" id="roHelp">Letters, digits, '_', '-' and '.', up to 64 characters.</span>
+					</form>
+					<p id="rolesError" class="form-error" role="alert" hidden></p>
+					<p id="rolesNotice" class="test-result ok" role="status" hidden></p>
+					<div id="rolesList" class="queries-list" aria-live="polite"></div>
+					<p class="dialog-note page-foot">The built-in roles admin and user cannot be renamed or deleted.</p>
 				</div>
-				<div id="resultBody" class="result-body"></div>
+			</section>
+
+			<!-- Administration: DuckDB settings (resource limits for every user; tab, #40) -->
+			<section id="settingsPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabSettings" hidden>
+				<form id="settingsForm" class="page-body settings-body" novalidate autocomplete="off">
+					<div class="dialog-head">
+						<h2 id="settingsTitle">DuckDB settings</h2>
+					</div>
+					<p class="dialog-note">These settings apply to every user. The DuckDB limits apply to each database on its own: every user has their own database, and admins share the metadata database. Leave a field empty to use the default.</p>
+					<div id="setFields" aria-live="polite"></div>
+					<p id="settingsError" class="form-error" role="alert" hidden></p>
+					<p id="settingsNotice" class="test-result ok" role="status" hidden></p>
+					<div class="dialog-actions">
+						<button type="submit" class="run" id="settingsSave">Save settings</button>
+					</div>
+				</form>
+			</section>
+
+			<!-- Administration: DuckDB extensions (tab, #40) -->
+			<section id="extensionsPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabExtensions" hidden>
+				<div class="page-body">
+					<div class="dialog-head">
+						<h2 id="extensionsTitle">Extensions</h2>
+						<span id="extensionsCount" class="dialog-sub"></span>
+						<span class="bar-spacer"></span>
+						<input id="extensionsFilter" class="ext-filter" type="search" placeholder="Filter extensions" aria-label="Filter extensions" spellcheck="false" autocomplete="off">
+						<button id="extensionsRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
+					</div>
+					<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server; <b>Load</b> loads one in the metadata database, which admins use, until the server restarts. Users load extensions in their own database from their Extensions menu (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
+					<p id="extensionsError" class="form-error" role="alert" hidden></p>
+					<p id="extensionsNotice" class="test-result ok" role="status" hidden></p>
+					<div id="extensionsList" class="queries-list" aria-live="polite"></div>
+				</div>
 			</section>
 		</main>
 	</div>
@@ -300,40 +417,6 @@
 	</div>
 </dialog>
 
-<!-- Administration: users -->
-<dialog id="usersDialog" class="dialog wide" aria-labelledby="usersTitle">
-	<div class="dialog-body">
-		<div class="dialog-head">
-			<h2 id="usersTitle">Users</h2>
-			<span id="usersCount" class="dialog-sub"></span>
-			<span class="bar-spacer"></span>
-			<button id="usersRefresh" class="icon-btn" type="button" title="Reload users" aria-label="Reload users"><svg class="ico"><use href="#i-refresh"/></svg></button>
-		</div>
-		<form id="newUserForm" class="new-user" novalidate autocomplete="off">
-			<div class="field">
-				<label for="nuName">User name</label>
-				<input id="nuName" name="username" maxlength="64" spellcheck="false" autocomplete="off" required>
-			</div>
-			<div class="field">
-				<label for="nuPass">Password</label>
-				<input id="nuPass" name="password" type="password" autocomplete="new-password" required>
-			</div>
-			<button type="submit" class="run" id="nuCreate"><svg class="ico"><use href="#i-plus"/></svg>Create user</button>
-			<fieldset class="role-picker span-all" id="nuRoles">
-				<legend>Roles</legend>
-			</fieldset>
-			<span class="help span-all">Letters, digits, '_' and '-', up to 64 characters. Every user gets its own database file in the data folder; users with the role admin work on the metadata database. Use Privileges on a user (or on a role) to grant READ_ONLY.</span>
-		</form>
-		<p id="usersError" class="form-error" role="alert" hidden></p>
-		<p id="usersNotice" class="test-result ok" role="status" hidden></p>
-		<div id="usersList" class="queries-list" aria-live="polite"></div>
-		<div class="dialog-actions">
-			<span class="bar-spacer"></span>
-			<button type="button" class="btn" id="usersClose">Close</button>
-		</div>
-	</div>
-</dialog>
-
 <!-- Delete user -->
 <dialog id="deleteUserDialog" class="dialog small" aria-labelledby="deleteUserTitle">
 	<form id="deleteUserForm" method="dialog">
@@ -381,39 +464,6 @@
 	</form>
 </dialog>
 
-<!-- Administration: roles -->
-<dialog id="rolesDialog" class="dialog wide" aria-labelledby="rolesTitle">
-	<div class="dialog-body">
-		<div class="dialog-head">
-			<h2 id="rolesTitle">Roles</h2>
-			<span id="rolesCount" class="dialog-sub"></span>
-			<span class="bar-spacer"></span>
-			<button id="rolesRefresh" class="icon-btn" type="button" title="Reload roles" aria-label="Reload roles"><svg class="ico"><use href="#i-refresh"/></svg></button>
-		</div>
-		<form id="roleForm" class="new-user role-form" novalidate autocomplete="off">
-			<div class="field">
-				<label for="roName">Name</label>
-				<input id="roName" name="name" maxlength="64" spellcheck="false" autocomplete="off" required>
-			</div>
-			<div class="field">
-				<label for="roDesc">Description</label>
-				<input id="roDesc" name="description" maxlength="256" autocomplete="off">
-			</div>
-			<button type="button" class="btn" id="roCancelEdit" hidden>Cancel</button>
-			<button type="submit" class="run" id="roSave"><svg class="ico"><use href="#i-plus"/></svg><span>Create role</span></button>
-			<span class="help span-all" id="roHelp">Letters, digits, '_', '-' and '.', up to 64 characters.</span>
-		</form>
-		<p id="rolesError" class="form-error" role="alert" hidden></p>
-		<p id="rolesNotice" class="test-result ok" role="status" hidden></p>
-		<div id="rolesList" class="queries-list" aria-live="polite"></div>
-		<div class="dialog-actions">
-			<span class="dialog-note">The built-in roles admin and user cannot be renamed or deleted.</span>
-			<span class="bar-spacer"></span>
-			<button type="button" class="btn" id="rolesClose">Close</button>
-		</div>
-	</div>
-</dialog>
-
 <!-- Delete role -->
 <dialog id="deleteRoleDialog" class="dialog small" aria-labelledby="deleteRoleTitle">
 	<form id="deleteRoleForm" method="dialog">
@@ -425,42 +475,6 @@
 			<button type="submit" class="btn danger" id="deleteRoleConfirm">Delete role</button>
 		</div>
 	</form>
-</dialog>
-
-<!-- Administration: DuckDB settings (resource limits for every user) -->
-<dialog id="settingsDialog" class="dialog" aria-labelledby="settingsTitle">
-	<form id="settingsForm" method="dialog" novalidate autocomplete="off">
-		<h2 id="settingsTitle">DuckDB settings</h2>
-		<p class="dialog-note">These settings apply to every user. The DuckDB limits apply to each database on its own: every user has their own database, and admins share the metadata database. Leave a field empty to use the default.</p>
-		<div id="setFields" aria-live="polite"></div>
-		<p id="settingsError" class="form-error" role="alert" hidden></p>
-		<p id="settingsNotice" class="test-result ok" role="status" hidden></p>
-		<div class="dialog-actions">
-			<button type="button" class="btn" id="settingsCancel">Close</button>
-			<button type="submit" class="run" id="settingsSave">Save settings</button>
-		</div>
-	</form>
-</dialog>
-
-<!-- Administration: DuckDB extensions -->
-<dialog id="extensionsDialog" class="dialog wide" aria-labelledby="extensionsTitle">
-	<div class="dialog-body">
-		<div class="dialog-head">
-			<h2 id="extensionsTitle">Extensions</h2>
-			<span id="extensionsCount" class="dialog-sub"></span>
-			<span class="bar-spacer"></span>
-			<input id="extensionsFilter" class="ext-filter" type="search" placeholder="Filter extensions" aria-label="Filter extensions" spellcheck="false" autocomplete="off">
-			<button id="extensionsRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
-		</div>
-		<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server; <b>Load</b> loads one in the metadata database, which admins use, until the server restarts. Users load extensions in their own database from their Extensions menu (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
-		<p id="extensionsError" class="form-error" role="alert" hidden></p>
-		<p id="extensionsNotice" class="test-result ok" role="status" hidden></p>
-		<div id="extensionsList" class="queries-list" aria-live="polite"></div>
-		<div class="dialog-actions">
-			<span class="bar-spacer"></span>
-			<button type="button" class="btn" id="extensionsClose">Close</button>
-		</div>
-	</div>
 </dialog>
 
 <!-- Extensions the user loads in its own database (privilege LOAD_EXTENSIONS) -->

@@ -27,6 +27,8 @@ First release.
 ### Web console
 - SQL editor with query history, running queries (with kill), S3 storages, and an administration area for users,
   roles and privileges.
+- Administration pages (users, roles, DuckDB settings, extensions) open as closable tabs next to the query panel
+  instead of pop-up windows (#40).
 
 ### Clients and deployment
 - JDBC driver (`opencanard-jdbc-driver-0.1.0-all.jar`) with TLS options, and a DBeaver plugin.

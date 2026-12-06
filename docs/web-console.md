@@ -30,7 +30,7 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
 - **Read the results.** Column types are shown under the names, `NULL` is distinct from empty text,
   numbers are right-aligned. Copy or download the result as CSV.
 - **Change the structure.** After `CREATE`, `DROP`, `ALTER` or any multi-statement script the tree reloads.
-- **Clean start.** Signing in or out empties every panel and closes any open dialog: no error, result, tree or External Sources message from the previous
+- **Clean start.** Signing in or out empties every panel and closes any open dialog and every Administration tab: no error, result, tree or External Sources message from the previous
   session (or the previous user) stays on screen, and a query still running when you signed out is ignored
   when it finishes.
 - **Layout.** Drag the dividers (or focus one and use the arrow keys) to resize the panels. The theme button
@@ -169,7 +169,19 @@ user for everyday queries.
 
 Users with the role `admin` see an **Administration** drop-down at the top right of the console.
 
-**Users** opens a window that lists every user with its roles, database files and creation date, and lets the
+Each page of the menu opens as a **tab** next to the **Query** tab, above the editor and the result, so the structure
+and External Sources panels stay on screen and you can go back to your query without closing anything:
+
+- choosing a page that is already open just brings its tab to the front, keeping what you typed in it;
+- close a tab with its **×** button, a middle click, or <kbd>Delete</kbd> when the tab has the focus; closing the tab
+  in front goes back to **Query**, which cannot be closed;
+- <kbd>←</kbd> / <kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between tabs when one has the focus;
+- running a query (from the editor, the tree, a sample or the history) brings **Query** to the front.
+
+Short confirmations and per-row editors (deleting a user or a role, the **Roles** and **Privileges** of a row) still
+open as small windows over the page.
+
+**Users** lists every user with its roles, database files and creation date, and lets the
 admin:
 
 - **create a user**: name, password and one or more roles (`user` is ticked by default). The user gets its own
@@ -183,7 +195,7 @@ admin:
   unticked to revoke it. A privilege the user also gets through one of its roles says so. The Roles column shows the
   user's privileges next to its roles (dimmed when they come from a role).
 
-**Roles** opens a window to create a role (name and description), change it (**Edit**: description, and the name
+**Roles** creates a role (name and description), change it (**Edit**: description, and the name
 for roles that are not built in) and delete it (it is removed from the users that have it). The built-in roles
 `admin` and `user` cannot be renamed or deleted. Its **Privileges** button grants or revokes privileges for the
 role: every user with the role has them.
