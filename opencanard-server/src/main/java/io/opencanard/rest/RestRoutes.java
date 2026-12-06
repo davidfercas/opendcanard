@@ -120,6 +120,7 @@ public class RestRoutes {
 		routes.get("/management/extensions", extensions::list);
 		routes.put("/management/extensions/{name}", extensions::install);
 		routes.delete("/management/extensions/{name}", extensions::uninstall);
+		routes.post("/management/extensions/{name}/load", extensions::load);
 		routes.post("/management/shutdown", controller::shutdown);
 	}
 }

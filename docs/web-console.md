@@ -204,8 +204,9 @@ used, once its running queries finish (the sandbox locks an open database), and 
 **Extensions** lists every DuckDB extension (`duckdb_extensions()`) with whether it is installed and loaded, its
 version and install path, and a filter box. Tick **Installed** to install an extension (DuckDB downloads it from
 extensions.duckdb.org, so the server needs Internet access), untick it to remove its file. Installed extensions are
-shared by every database of the server; **Loaded** is for the metadata database, which admins use, and an extension
-that is loaded stays loaded until that database is closed. Built-in extensions (`core_functions`, `icu`, `json`,
+shared by every database of the server. **Load** loads an installed extension in the metadata database, which admins
+use; it stays loaded until the server restarts (DuckDB cannot unload). Users do not get it from there: those with
+`LOAD_EXTENSIONS` choose what is loaded in their own database, and a failure to load never keeps them out of it. Built-in extensions (`core_functions`, `icu`, `json`,
 `parquet`) cannot be removed. See [Extensions](rest-api.md#extensions).
 
 Users without the admin role never see the menu, and the server refuses its calls (`/management/users`,

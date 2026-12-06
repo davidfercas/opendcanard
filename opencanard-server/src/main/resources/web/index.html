@@ -452,7 +452,7 @@
 			<input id="extensionsFilter" class="ext-filter" type="search" placeholder="Filter extensions" aria-label="Filter extensions" spellcheck="false" autocomplete="off">
 			<button id="extensionsRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
 		</div>
-		<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server; <b>Loaded</b> is for the metadata database, which admins use. Built-in extensions cannot be removed.</p>
+		<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server; <b>Load</b> loads one in the metadata database, which admins use, until the server restarts. Users load extensions in their own database from their Extensions menu (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
 		<p id="extensionsError" class="form-error" role="alert" hidden></p>
 		<p id="extensionsNotice" class="test-result ok" role="status" hidden></p>
 		<div id="extensionsList" class="queries-list" aria-live="polite"></div>

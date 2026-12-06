@@ -130,7 +130,17 @@ public final class DuckDBSandbox {
 	 *                      must then close the connection and not hand it out
 	 */
 	public void apply(Connection conn, List<String> allowedDirectories) throws SQLException {
+		boolean secretsLocked = false;
+		try (Statement stmt = conn.createStatement();
+				ResultSet rs = stmt.executeQuery("SELECT current_setting('allow_persistent_secrets')")) {
+			secretsLocked = rs.next() && !rs.getBoolean(1);
+		}
 		for (String sql : statements(allowedDirectories, allowedFiles)) {
+			if (secretsLocked && sql.startsWith("SET allow_persistent_secrets")) {
+				// already set when the database was opened, before secrets were created: DuckDB refuses any change
+				// of it once the secret manager has been used, even to the same value
+				continue;
+			}
 			// one Statement per SQL: the DuckDB JDBC driver closes a Statement whose execute() fails
 			try (Statement stmt = conn.createStatement()) {
 				stmt.execute(sql);

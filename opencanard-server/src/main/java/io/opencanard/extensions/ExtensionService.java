@@ -96,6 +96,29 @@ public class ExtensionService {
 	}
 
 	/**
+	 * Loads an installed extension in the metadata database, which admins query (it is not sandboxed). DuckDB cannot
+	 * unload it; it stays loaded until the server restarts. Users load extensions in their own database through the
+	 * privilege LOAD_EXTENSIONS instead.
+	 *
+	 * @throws NotAllowedException the extension is not installed
+	 * @throws SQLException        DuckDB could not load it
+	 */
+	public Map<String, Object> load(String name, String by) throws SQLException, NotFoundException, NotAllowedException {
+		Map<String, Object> e = get(name);
+		if (!Boolean.TRUE.equals(e.get("installed"))) {
+			throw new NotAllowedException("'" + name + "' is not installed: install it first");
+		}
+		if (Boolean.TRUE.equals(e.get("loaded"))) {
+			return e;
+		}
+		try (Connection c = duplicate(); Statement st = c.createStatement()) {
+			st.execute("LOAD " + name);
+		}
+		logger.info("[extensions] '{}' loaded the extension {} in the metadata database", by, name);
+		return get(name);
+	}
+
+	/**
 	 * Removes an installed extension file. Uninstalling one that is not installed does nothing.
 	 *
 	 * @throws NotAllowedException for a built-in extension, or a file outside the extension directory
