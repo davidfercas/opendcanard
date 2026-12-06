@@ -20,6 +20,8 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
   with who started them, from where (the console or Arrow Flight, which includes Python, JDBC and DBeaver),
   when, for how long and their SQL. It refreshes every 2 seconds and has a **Kill** button on each row.
   A normal user sees only their own queries; an **admin sees and can kill the queries of every user**.
+- **Open more query tabs.** **Options › Shell** opens a new query tab (*Shell 1*, *Shell 2*, …) next to **Query**,
+  with its own editor and result: see [Options](#options).
 - **Run a previous query.** **History** next to **Run** lists your last queries, newest first, with when
   they ran and how they ended (row count, message or *Failed*). Click one to put it in the editor, or its
   play button to run it straight away. Running the same SQL again moves it to the top instead of adding a
@@ -90,7 +92,7 @@ SELECT * FROM events;                    -- Delta source "events" (a single tabl
 - **Read-only** (on by default): queries can read the source but not change it.
 - **Password**: stored encrypted with the storage key and never shown again; leave it empty when editing to keep it.
 - **Extension**: each type needs a DuckDB extension (`mysql_scanner`, `postgres_scanner`, `sqlite_scanner`,
-  `delta`) that an admin installs in Administration › Extensions. The form says when it is missing; the source is
+  `delta`) that an admin installs in Administration › Install Extensions. The form says when it is missing; the source is
   saved but does not connect until it is installed. The server loads it for the source; the user does not need it
   in its own Extensions list.
 - **Test connection** tries the values on a throwaway database without saving them.
@@ -165,21 +167,46 @@ The same rule as Arrow Flight and the JDBC driver:
 An admin can therefore read and write `opencanard_users`, which holds the password hashes. Create a regular
 user for everyday queries.
 
-## Administration (admins only)
+## Tabs
 
-Users with the role `admin` see an **Administration** drop-down at the top right of the console.
-
-Each page of the menu opens as a **tab** next to the **Query** tab, above the editor and the result, so the structure
-and External Sources panels stay on screen and you can go back to your query without closing anything:
+The pages of the **Options** and **Administration** menus, and the Shell tabs, open as **tabs** next to the **Query**
+tab, above the editor and the result, so the structure and External Sources panels stay on screen and you can go back
+to your query without closing anything:
 
 - choosing a page that is already open just brings its tab to the front, keeping what you typed in it;
 - close a tab with its **×** button, a middle click, or <kbd>Delete</kbd> when the tab has the focus; closing the tab
   in front goes back to **Query**, which cannot be closed;
 - <kbd>←</kbd> / <kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between tabs when one has the focus;
-- running a query (from the editor, the tree, a sample or the history) brings **Query** to the front.
+- running a query from outside the editor (the tree, a sample) brings the query tab you used last to the front, and
+  runs it there.
 
 Short confirmations and per-row editors (deleting a user or a role, the **Roles** and **Privileges** of a row) still
 open as small windows over the page.
+
+## Options
+
+Every user, admins included, has an **Options** drop-down at the top right of the console.
+
+**Shell** opens a new query tab, *Shell 1*, *Shell 2* and so on: an editor and a result like the **Query** tab, on the
+same database. Every click opens another one. Each query tab keeps its own SQL, result, scroll position and running
+query, so a long query can run in one tab while you work in another; its result waits in its tab. **Kill** stops the
+query of the tab in front, and **Running queries** names the tab each of your queries runs in. Closing a Shell tab
+cancels the query running in it. **History** and the **Row limit** are shared by all query tabs, and only the
+**Query** tab's SQL is kept after reloading the page. Signing out closes the Shell tabs and numbering starts again.
+
+**Load Extensions** lists the DuckDB extensions an admin installed, with a **Load** checkbox:
+
+- users with the privilege [`LOAD_EXTENSIONS`](authentication.md#privileges): ticking one loads it in their own
+  database right away and on every connection from then on, so it is there after every sign-in. Unticking stops
+  loading it; DuckDB keeps it loaded until the database is next opened;
+- users without the privilege: the tab says they need `LOAD_EXTENSIONS`, and the server refuses the calls;
+- admins, who work on the metadata database: ticking one loads it there until the server restarts (DuckDB cannot
+  unload, so a loaded extension cannot be unticked). Admins install and remove extensions in
+  **Administration › Install Extensions**.
+
+## Administration (admins only)
+
+Users with the role `admin` also see an **Administration** drop-down, whose pages open as [tabs](#tabs).
 
 **Users** lists every user with its roles, database files and creation date, and lets the
 admin:
@@ -205,10 +232,8 @@ There are two privileges, neither applied to admins, who work on the metadata da
 
 - **`READ_ONLY`**: the user's database is opened with `access_mode=READ_ONLY`, so queries can read but never change
   it. It applies from the user's next connection, and the console shows *Personal database (read-only)* to that user.
-- **`LOAD_EXTENSIONS`** (*Load extensions*): the user gets an **Extensions** button next to *Sign out*. It lists the
-  extensions an admin installed, with a **Load** checkbox: ticking one loads it in the user's database right away and
-  on every connection from then on, so it is there after every sign-in. Unticking stops loading it; DuckDB keeps it
-  loaded until the database is next opened.
+- **`LOAD_EXTENSIONS`** (*Load extensions*): the user chooses in **Options › Load Extensions** which installed
+  extensions are loaded in their database (see [Options](#options)).
 
 **DuckDB settings** sets resource limits for every user: memory limit, threads, temporary directory and its maximum
 size (for each database: every user has their own, admins share the metadata database), the query timeout, and how
@@ -217,12 +242,12 @@ the default, which the help under each field shows. Saved values apply to each u
 used, once its running queries finish (the sandbox locks an open database), and right away to the metadata database. See
 [Resource limits](configuration.md#resource-limits).
 
-**Extensions** lists every DuckDB extension (`duckdb_extensions()`) with whether it is installed and loaded, its
-version and install path, and a filter box. Tick **Installed** to install an extension (DuckDB downloads it from
-extensions.duckdb.org, so the server needs Internet access), untick it to remove its file. Installed extensions are
-shared by every database of the server. **Load** loads an installed extension in the metadata database, which admins
-use; it stays loaded until the server restarts (DuckDB cannot unload). Users do not get it from there: those with
-`LOAD_EXTENSIONS` choose what is loaded in their own database, and a failure to load never keeps them out of it. Built-in extensions (`core_functions`, `icu`, `json`,
+**Install Extensions** lists every DuckDB extension (`duckdb_extensions()`) with whether it is installed and loaded in
+the metadata database, its version and install path, and a filter box. Tick **Installed** to install an extension
+(DuckDB downloads it from extensions.duckdb.org, so the server needs Internet access), untick it to remove its file.
+Installed extensions are shared by every database of the server. Loading is done in
+[**Options › Load Extensions**](#options): admins load in the metadata database, users with `LOAD_EXTENSIONS` in
+their own database, and a failure to load never keeps them out of it. Built-in extensions (`core_functions`, `icu`, `json`,
 `parquet`) cannot be removed. See [Extensions](rest-api.md#extensions).
 
 Users without the admin role never see the menu, and the server refuses its calls (`/management/users`,

@@ -89,7 +89,7 @@ defined by the server (`io.opencanard.user.Privileges`):
     succeeds once the user's queries started before the change have finished, and until then a new connection is
     refused (never handed out with the old mode).
   - It is **not applied to admins**: they work on the metadata database, which the server keeps open read-write.
-- **`LOAD_EXTENSIONS`** (*Load extensions*): the user gets an **Extensions** menu in the console where it chooses
+- **`LOAD_EXTENSIONS`** (*Load extensions*): the user chooses in the console's **Options › Load Extensions**
   which of the DuckDB extensions an admin installed are loaded in its database
   ([`/api/extensions`](rest-api.md#my-extensions)). The choice is stored in `opencanard_user_extensions`, and the
   server loads the chosen extensions when it opens the user's database, before the [sandbox](#duckdb-sandbox) locks it
@@ -101,7 +101,7 @@ defined by the server (`io.opencanard.user.Privileges`):
     or disabled, the privilege granted or revoked) the database is opened again on the user's next connection, once
     the queries it is running finish. That is also how an extension gets unloaded, which DuckDB cannot do in an open
     database.
-  - It is **not applied to admins**: they manage extensions in Administration › Extensions.
+  - It is **not applied to admins**: they install extensions in Administration › Install Extensions and load them in the metadata database from Options › Load Extensions.
   - Together with not having `READ_ONLY`, it also lets the user add, edit and remove its
     [External Sources](web-console.md#external-sources) (S3 storages and MySQL, PostgreSQL, SQLite and Delta
     sources). Without it the user keeps using its existing sources but cannot change them.
