@@ -18,6 +18,8 @@
 		renderId: 0,
 		storages: [],
 		sources: [],          // MySQL, PostgreSQL, SQLite and Delta sources (#39)
+		sourceCatalog: {},    // source name -> { loading, error, schemas }
+		sourceColumns: {},    // source \0 schema \0 table -> { loading, error, columns }
 		sourceTypes: [],
 		manageSources: false, // may add, edit and remove sources (LOAD_EXTENSIONS and not READ_ONLY)
 		storageWarning: null,
@@ -125,6 +127,8 @@
 		state.storages = [];
 		state.sources = [];
 		state.sourceTypes = [];
+		state.sourceCatalog = {};
+		state.sourceColumns = {};
 		state.manageSources = false;
 		state.storageWarning = null;
 		$('addStorageBtn').hidden = true;
@@ -491,6 +495,8 @@
 			if (epoch !== state.epoch) return;
 			state.sources = (data && data.sources) || [];
 			state.sourceTypes = (data && data.types) || [];
+			state.sourceCatalog = {};   // a source may have changed: its structure is read again when opened
+			state.sourceColumns = {};
 			renderStorages();
 		}, function () {
 			if (epoch !== state.epoch) return;
@@ -509,25 +515,156 @@
 		if (!state.sources.length) return;
 		state.sources.forEach(function (s) {
 			var bad = s.status === 'error';
+			var srcKey = key('src', s.name, '');
+			var open = state.s3open.has(srcKey) && !bad;
 			var line = bad ? s.error : s.typeLabel + (s.readOnly ? ' · read-only' : '') + ' · ' + sourceWhere(s);
-			var main = el('div', { class: 'storage-main source-main', title: s.typeLabel + ': ' + sourceWhere(s) + (bad ? '\n' + s.error : '') }, [
+			var main = el('button', { type: 'button', class: 'storage-main', 'aria-expanded': String(open), title: s.typeLabel + ': ' + sourceWhere(s) + (bad ? '\n' + s.error : '') }, [
+				icon('i-chevron', 'chev' + (bad ? ' none' : '')),
 				icon('i-db', 'kind'),
 				el('span', { class: 'text' }, [
 					el('span', { class: 's-name', text: s.name }),
 					el('span', { class: 's-url' + (bad ? ' bad' : ''), text: line })
 				])
 			]);
-			var actions = [];
+			main.addEventListener('click', function () {
+				if (bad) return;
+				if (state.s3open.has(srcKey)) state.s3open.delete(srcKey); else state.s3open.add(srcKey);
+				renderStorages();
+			});
+			var reload = el('button', { type: 'button', class: 'icon-btn', title: 'Reload the structure of ' + s.name, 'aria-label': 'Reload the structure of ' + s.name }, [icon('i-refresh')]);
+			reload.addEventListener('click', function () {
+				forgetSourceStructure(s.name);
+				state.s3open.add(srcKey);
+				renderStorages();
+			});
+			var actions = bad ? [] : [reload];
 			if (state.manageSources) {
 				var edit = el('button', { type: 'button', class: 'icon-btn', title: 'Edit ' + s.name, 'aria-label': 'Edit ' + s.name }, [icon('i-edit')]);
 				var remove = el('button', { type: 'button', class: 'icon-btn', title: 'Remove ' + s.name, 'aria-label': 'Remove ' + s.name }, [icon('i-trash')]);
 				edit.addEventListener('click', function () { openSourceForm(s); });
 				remove.addEventListener('click', function () { openRemoveSource(s); });
-				actions = [edit, remove];
+				actions = actions.concat([edit, remove]);
 			}
 			box.appendChild(el('div', { class: 'storage' }, [main, el('div', { class: 'actions' }, actions)]));
+			if (open) {
+				var rows = [];
+				sourceRows(s, rows);
+				rows.forEach(function (r) { box.appendChild(r); });
+			}
 		});
 		box.appendChild(el('p', { class: 'storage-hint', text: 'Query a source by its name, for example SELECT * FROM ' + state.sources[0].name + (state.sources[0].type === 'POSTGRES' ? '.public.' : '.') + 'my_table.' }));
+	}
+
+	// ---------- structure of a source: schemas > tables and views > columns, read on demand ----------
+
+	function forgetSourceStructure(name) {
+		delete state.sourceCatalog[name];
+		Object.keys(state.sourceColumns).forEach(function (k) {
+			if (k.indexOf(name + '\u0000') === 0) delete state.sourceColumns[k];
+		});
+	}
+
+	function loadSourceCatalog(s) {
+		var entry = state.sourceCatalog[s.name] = { loading: true, error: null, schemas: [] };
+		var epoch = state.epoch;
+		api('/api/sources/' + encodeURIComponent(s.name) + '/catalog').then(function (data) {
+			if (epoch !== state.epoch || state.sourceCatalog[s.name] !== entry) return;
+			var db = data && data.databases && data.databases[0];
+			entry.schemas = db ? db.schemas.filter(function (sc) { return !sc.system; }) : [];
+		}, function (e) {
+			if (epoch !== state.epoch || state.sourceCatalog[s.name] !== entry) return;
+			entry.error = e.message;
+		}).then(function () {
+			entry.loading = false;
+			if (epoch === state.epoch) renderStorages();
+		});
+	}
+
+	function loadSourceColumns(s, schema, table, colKey) {
+		var entry = state.sourceColumns[colKey] = { loading: true, error: null, columns: [] };
+		var epoch = state.epoch;
+		var q = '?catalog=' + encodeURIComponent(s.name) + '&schema=' + encodeURIComponent(schema) + '&table=' + encodeURIComponent(table);
+		api('/api/columns' + q).then(function (cols) {
+			if (epoch !== state.epoch || state.sourceColumns[colKey] !== entry) return;
+			entry.columns = cols || [];
+		}, function (e) {
+			if (epoch !== state.epoch || state.sourceColumns[colKey] !== entry) return;
+			entry.error = e.message;
+		}).then(function () {
+			entry.loading = false;
+			if (epoch === state.epoch) renderStorages();
+		});
+	}
+
+	function sourceRows(s, into) {
+		var cat = state.sourceCatalog[s.name];
+		if (!cat) {
+			loadSourceCatalog(s);
+			cat = state.sourceCatalog[s.name];
+		}
+		if (cat.loading) { into.push(bucketNote(1, 'Loading…')); return; }
+		if (cat.error) {
+			var note = bucketNote(1, cat.error);
+			note.classList.add('bad');
+			into.push(note);
+			return;
+		}
+		if (!cat.schemas.length) { into.push(bucketNote(1, 'No tables')); return; }
+		// a single schema (SQLite, Delta, most MySQL databases) is not shown as a level of its own
+		var flat = cat.schemas.length === 1;
+		cat.schemas.forEach(function (sc) {
+			var depth = 1;
+			if (!flat) {
+				var scKey = key('src', s.name, sc.name);
+				var scOpen = state.s3open.has(scKey);
+				var scBtn = bucketNode(1, 'i-schema', sc.name, String(sc.tables.length), scOpen);
+				scBtn.addEventListener('click', function () {
+					if (state.s3open.has(scKey)) state.s3open.delete(scKey); else state.s3open.add(scKey);
+					renderStorages();
+				});
+				into.push(scBtn);
+				if (!scOpen) return;
+				depth = 2;
+			}
+			if (!sc.tables.length) { into.push(bucketNote(depth, 'Empty')); return; }
+			sc.tables.forEach(function (t) {
+				var tKey = key('src', s.name, sc.name + '\u0000' + t.name);
+				var tOpen = state.s3open.has(tKey);
+				var tBtn = bucketNode(depth, t.type === 'VIEW' ? 'i-view' : 'i-table', t.name, '', tOpen);
+				tBtn.title = s.name + '.' + sc.name + '.' + t.name + (t.type === 'VIEW' ? ' (view)' : '');
+				tBtn.addEventListener('click', function () {
+					if (state.s3open.has(tKey)) state.s3open.delete(tKey); else state.s3open.add(tKey);
+					renderStorages();
+				});
+				var run = function () { openTable(s.name, sc.name, t.name, true); };
+				tBtn.addEventListener('dblclick', run);
+				var play = el('button', { type: 'button', class: 'open-btn', title: 'Select rows from ' + t.name, 'aria-label': 'Select rows from ' + t.name }, [icon('i-play')]);
+				play.addEventListener('click', run);
+				into.push(el('div', { class: 'row' }, [tBtn, play]));
+				if (tOpen) columnRows(s, sc.name, t.name, depth + 1, into);
+			});
+		});
+	}
+
+	function columnRows(s, schema, table, depth, into) {
+		var colKey = s.name + '\u0000' + schema + '\u0000' + table;
+		var entry = state.sourceColumns[colKey];
+		if (!entry) {
+			loadSourceColumns(s, schema, table, colKey);
+			entry = state.sourceColumns[colKey];
+		}
+		if (entry.loading) { into.push(bucketNote(depth, 'Loading…')); return; }
+		if (entry.error) {
+			var note = bucketNote(depth, entry.error);
+			note.classList.add('bad');
+			into.push(note);
+			return;
+		}
+		entry.columns.forEach(function (c) {
+			var node = bucketNode(depth, c.primaryKey ? 'i-key' : 'i-column', c.name, c.type, null);
+			node.title = c.name + ' ' + c.type + (c.nullable === false ? ' NOT NULL' : '') + (c.primaryKey ? ' (primary key)' : '');
+			into.push(node);
+		});
 	}
 
 	var sourceDialog = $('sourceDialog');

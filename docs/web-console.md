@@ -66,7 +66,11 @@ Removing a storage deletes its saved keys only, never the files in the bucket.
 ### Database sources
 
 A MySQL, PostgreSQL, SQLite or Delta source is attached to your database under its **name**, which becomes a
-catalog in SQL and in the structure tree:
+catalog in SQL. It is browsed in the External Sources panel, not in the structure tree above it: open a source to see
+its schemas (shown only when there are several), then its tables and views, then the columns of a table. Double-click
+a table, or use its play button, to run `SELECT * … LIMIT 100`; the reload button next to the source reads its
+structure again. The structure is read only when you open the source, so a slow remote database never delays the
+structure tree.
 
 ```sql
 SELECT * FROM sales.orders;              -- MySQL source "sales"
@@ -244,6 +248,7 @@ All calls need `Authorization: Bearer <token>` (or Basic credentials) and appear
 | `DELETE /api/storages/{name}` | remove one |
 | `GET /api/storages/{name}/objects?path=&token=` | folders and files of the bucket, one level |
 | `POST /api/storages/test` | try the values of a storage without saving; answers `{"ok": true, "message": "..."}` |
+| `GET /api/sources/{name}/catalog` | schemas, tables and views of one source, in the shape of `/api/catalog` (409 when it is not attached); its columns come from `/api/columns?catalog={name}&schema=&table=`. `/api/catalog` leaves the sources out |
 | `GET /api/sources` | your MySQL, PostgreSQL, SQLite and Delta sources (never the password), whether you may change them (`canManage`) and the types with whether their extension is installed |
 | `POST /api/sources` | add one: `{"name", "type": "MYSQL", "host", "port", "database", "username", "password", "path", "readOnly"}` |
 | `PUT /api/sources/{name}` | change one; an empty `password` keeps the stored one, `"clearPassword": true` removes it |

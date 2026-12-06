@@ -90,6 +90,7 @@ public class RestRoutes {
 		routes.get("/api/sources", sources::list);
 		routes.post("/api/sources", sources::create);
 		routes.post("/api/sources/test", sources::test);
+		routes.get("/api/sources/{name}/catalog", sources::catalog);
 		routes.put("/api/sources/{name}", sources::update);
 		routes.delete("/api/sources/{name}", sources::delete);
 		routes.get("/api/storages", storages::list);

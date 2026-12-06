@@ -102,7 +102,17 @@ public class ConsoleController {
 					@OpenApiResponse(status = "401", description = "Missing or invalid credentials"),
 					@OpenApiResponse(status = "403", description = "The user has no database") })
 	public void catalog(Context ctx) {
-		withConnection(ctx, conn -> ctx.json(CatalogReader.catalog(conn)));
+		// the user's external sources are shown in the External Sources panel, not in the structure tree (#39)
+		String login = login(ctx);
+		java.util.List<String> sources = new java.util.ArrayList<>();
+		try {
+			for (io.opencanard.sources.Source s : userConnections.sources().list(login)) {
+				sources.add(s.name());
+			}
+		} catch (java.sql.SQLException e) {
+			logger.warn("Cannot list the sources of '{}': {}", login, e.getMessage());
+		}
+		withConnection(ctx, conn -> ctx.json(CatalogReader.catalog(conn, sources, null)));
 	}
 
 	@OpenApi(path = "/api/columns", methods = HttpMethod.GET, summary = "Columns of a table or view",
