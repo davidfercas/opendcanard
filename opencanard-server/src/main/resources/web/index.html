@@ -63,6 +63,7 @@
 			<div id="optionsList" class="admin-list" role="menu" hidden>
 				<button id="optLoadExt" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
 				<button id="optShell" class="admin-item" type="button" role="menuitem" title="Open a new query tab"><svg class="ico"><use href="#i-terminal"/></svg>Shell</button>
+				<button id="optQueries" class="admin-item" type="button" role="menuitem" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
 			</div>
 		</div>
 		<div class="admin-menu" id="adminMenu" hidden>
@@ -104,10 +105,10 @@
 		<div class="split split-v" id="splitV" role="separator" aria-orientation="vertical" aria-label="Resize structure panel" tabindex="0"></div>
 
 		<main class="main" id="main">
-			<!-- Tabs (#40): Query is always there; Administration pages open as closable tabs next to it -->
+			<!-- Tabs (#40): Shell 1 is always there; more Shell tabs and the Options / Administration pages open as closable tabs next to it -->
 			<div class="tabs" id="tabBar" role="tablist" aria-label="Console pages">
 				<div class="tab" data-tab="query" role="presentation">
-					<button id="tabQuery" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="queryPane"><svg class="ico"><use href="#i-play"/></svg>Query</button>
+					<button id="tabQuery" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="queryPane"><svg class="ico"><use href="#i-terminal"/></svg>Shell 1</button>
 				</div>
 				<div class="tab" data-tab="users" role="presentation" hidden>
 					<button id="tabUsers" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="usersPage" tabindex="-1"><svg class="ico"><use href="#i-users"/></svg>Users</button>
@@ -148,7 +149,6 @@
 						</div>
 						<span class="hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs the selection, or everything</span>
 						<span class="bar-spacer"></span>
-						<button id="queriesBtn" class="btn queries-btn" type="button" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
 						<label for="maxRows" class="inline-label">Row limit</label>
 						<select id="maxRows">
 							<option value="100">100</option>
