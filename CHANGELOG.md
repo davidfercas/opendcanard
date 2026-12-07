@@ -31,7 +31,8 @@ First release.
   instead of pop-up windows (#40).
 - **Options** menu for every user (#41): **Shell** opens more query tabs, each with its own SQL, result and running
   query; **Load Extensions** (admins included, in the metadata database) replaces the Extensions button and the Load
-  button of Administration › Install Extensions.
+  button of Administration › Install Extensions. The first query tab is now **Shell 1**, like the others, and **Running
+  queries** moved from the editor toolbar to the **Options** menu.
 
 ### Clients and deployment
 - JDBC driver (`opencanard-jdbc-driver-0.1.0-all.jar`) with TLS options, and a DBeaver plugin.

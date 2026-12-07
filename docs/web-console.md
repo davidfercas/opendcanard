@@ -16,11 +16,11 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
 - **Kill a query.** While a query runs, **Kill** appears next to **Run** and stops it. The result panel then
   says *Cancelled*. In a script, the statements that ran before the killed one are not undone, and the ones
   after it do not run.
-- **See the running queries.** **Running queries** opens a list of the queries that have not finished yet,
+- **See the running queries.** **Options › Running queries** opens a list of the queries that have not finished yet,
   with who started them, from where (the console or Arrow Flight, which includes Python, JDBC and DBeaver),
   when, for how long and their SQL. It refreshes every 2 seconds and has a **Kill** button on each row.
   A normal user sees only their own queries; an **admin sees and can kill the queries of every user**.
-- **Open more query tabs.** **Options › Shell** opens a new query tab (*Shell 1*, *Shell 2*, …) next to **Query**,
+- **Open more query tabs.** **Options › Shell** opens a new query tab (*Shell 2*, *Shell 3*, …) next to **Shell 1**,
   with its own editor and result: see [Options](#options).
 - **Run a previous query.** **History** next to **Run** lists your last queries, newest first, with when
   they ran and how they ended (row count, message or *Failed*). Click one to put it in the editor, or its
@@ -169,13 +169,13 @@ user for everyday queries.
 
 ## Tabs
 
-The pages of the **Options** and **Administration** menus, and the Shell tabs, open as **tabs** next to the **Query**
+The pages of the **Options** and **Administration** menus, and the Shell tabs, open as **tabs** next to the **Shell 1**
 tab, above the editor and the result, so the structure and External Sources panels stay on screen and you can go back
 to your query without closing anything:
 
 - choosing a page that is already open just brings its tab to the front, keeping what you typed in it;
 - close a tab with its **×** button, a middle click, or <kbd>Delete</kbd> when the tab has the focus; closing the tab
-  in front goes back to **Query**, which cannot be closed;
+  in front goes back to **Shell 1**, which cannot be closed;
 - <kbd>←</kbd> / <kbd>→</kbd>, <kbd>Home</kbd> and <kbd>End</kbd> move between tabs when one has the focus;
 - running a query from outside the editor (the tree, a sample) brings the query tab you used last to the front, and
   runs it there.
@@ -187,12 +187,16 @@ open as small windows over the page.
 
 Every user, admins included, has an **Options** drop-down at the top right of the console.
 
-**Shell** opens a new query tab, *Shell 1*, *Shell 2* and so on: an editor and a result like the **Query** tab, on the
+**Shell** opens a new query tab, *Shell 2*, *Shell 3* and so on: an editor and a result like the first tab, **Shell 1**, on the
 same database. Every click opens another one. Each query tab keeps its own SQL, result, scroll position and running
 query, so a long query can run in one tab while you work in another; its result waits in its tab. **Kill** stops the
 query of the tab in front, and **Running queries** names the tab each of your queries runs in. Closing a Shell tab
 cancels the query running in it. **History** and the **Row limit** are shared by all query tabs, and only the
-**Query** tab's SQL is kept after reloading the page. Signing out closes the Shell tabs and numbering starts again.
+**Shell 1**'s SQL is kept after reloading the page. Signing out closes every Shell tab but **Shell 1**, and numbering
+starts again at *Shell 2*.
+
+**Running queries** opens the list of the queries that have not finished yet (see
+[What you can do](#what-you-can-do)), refreshed every 2 seconds, with a **Kill** button on each row.
 
 **Load Extensions** lists the DuckDB extensions an admin installed, with a **Load** checkbox:
 

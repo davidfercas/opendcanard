@@ -138,7 +138,7 @@
 		closeHistory();
 		$('historyList').textContent = '';
 		closeMenus();
-		closeAllTabs();   // also empties the Query tab's result and removes the Shell tabs
+		closeAllTabs();   // also empties Shell 1's result and removes the other Shell tabs
 		$('adminMenu').hidden = true;
 		$('usersList').textContent = '';
 		$('rolesList').textContent = '';
@@ -1023,7 +1023,7 @@
 		hl.firstChild.innerHTML = U.highlight(sqlBox.value) + '\n';
 		hl.scrollTop = sqlBox.scrollTop;
 		hl.scrollLeft = sqlBox.scrollLeft;
-		if (current === mainSession) store('oc.sql', sqlBox.value); // Shell tabs are not kept after a reload
+		if (current === mainSession) store('oc.sql', sqlBox.value); // only Shell 1 is kept after a reload
 	}
 
 	sqlBox.addEventListener('input', onEditorChange);
@@ -1036,7 +1036,7 @@
 	});
 	$('runBtn').addEventListener('click', run);
 
-	// ---------- query tabs (#41): Query and the Shell tabs share the editor and the result area ----------
+	// ---------- query tabs (#41): the Shell tabs share the editor and the result area ----------
 
 	/**
 	 * One query tab: its SQL, its result and its running query. The tab shown has its SQL in the editor and its
@@ -1048,7 +1048,7 @@
 			result: null, running: false, killing: false, queryId: null, renderId: 0, closed: false };
 	}
 
-	var mainSession = newSession('query', 'Query');
+	var mainSession = newSession('query', 'Shell 1');   // the first Shell tab, always there
 	var current = mainSession;     // the query tab whose SQL is in the editor: the one shown, or the last one shown
 
 	function saveEditor(s) {
@@ -1092,7 +1092,7 @@
 		return found;
 	}
 
-	/** Shows the query tab whose SQL is in the editor (Query, or the Shell last used). */
+	/** Shows the Shell tab whose SQL is in the editor (the one used last). */
 	function showQueryTab() { selectTab(current.name); }
 
 	// ---------- run and show results ----------
@@ -1323,7 +1323,9 @@
 		queriesTimer = null;
 	}
 
-	$('queriesBtn').addEventListener('click', function () {
+	/** Options › Running queries: the list of unfinished queries, refreshed every 2 seconds. */
+	$('optQueries').addEventListener('click', function () {
+		closeMenus();
 		$('queriesList').textContent = '';
 		$('queriesList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
 		showFormError('queriesError', '');
@@ -1335,7 +1337,11 @@
 	});
 	$('queriesRefresh').addEventListener('click', loadQueries);
 	$('queriesClose').addEventListener('click', function () { queriesDialog.close(); });
-	queriesDialog.addEventListener('close', stopQueriesTimer);
+	queriesDialog.addEventListener('close', function () {
+		stopQueriesTimer();
+		// it was opened from the Options menu, which is closed now: give the focus back to the menu button
+		if (!document.activeElement || document.activeElement === document.body) $('optionsBtn').focus();
+	});
 	queriesDialog.addEventListener('mousedown', function (event) { if (event.target === queriesDialog) queriesDialog.close(); });
 
 	function showResult(s, r) {
@@ -1577,11 +1583,11 @@
 		});
 	});
 
-	// ---------- tabs: Query, Shell tabs (#41) and the Administration / Options pages (#40) ----------
+	// ---------- tabs: Shell tabs (#41) and the Administration / Options pages (#40) ----------
 
 	var tabs = {};            // name -> { box, button, pane, session }; session only for query tabs
 	var activeTab = 'query';
-	var shellCount = 0;
+	var shellCount = 1;      // Shell 1 is the first tab, which is always there
 
 	function tabBox(name) { return $('tabBar').querySelector('.tab[data-tab="' + name + '"]'); }
 
@@ -1670,7 +1676,7 @@
 		if (current === s) current = mainSession;
 	}
 
-	/** Closes a tab; closing the one in front goes back to Query. Query itself cannot be closed. */
+	/** Closes a tab; closing the one in front goes back to Shell 1, which cannot be closed. */
 	function closeTab(name, focus) {
 		if (name === 'query' || !isTabOpen(name)) return;
 		if (activeTab === name) selectTab('query');
@@ -1678,14 +1684,14 @@
 		if (focus) tabs[activeTab].button.focus();
 	}
 
-	/** Clean start: only the Query tab stays, with its SQL but no result. */
+	/** Clean start: only Shell 1 stays, with its SQL but no result. */
 	function closeAllTabs() {
 		selectTab('query');
 		Object.keys(tabs).forEach(function (n) {
 			if (n === 'query') return;
 			if (tabs[n].session) removeShell(n, false); else tabs[n].box.hidden = true;
 		});
-		shellCount = 0;
+		shellCount = 1;
 		var s = mainSession;
 		s.result = null;
 		s.renderId++;
