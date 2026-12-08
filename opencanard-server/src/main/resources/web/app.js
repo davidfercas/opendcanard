@@ -127,9 +127,9 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog'].forEach(function (id) {
+		['storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog'].forEach(function (id) {
 			var d = $(id);
-			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
+			if (d && d.open) d.close();
 		});
 		$('storageList').textContent = '';
 		$('refreshBtn').classList.remove('busy');
@@ -1229,9 +1229,8 @@
 
 	// ---------- running queries ----------
 
-	var queriesDialog = $('queriesDialog');
 	var queriesTimer = null;
-	var killing = new Set();       // ids whose Kill was clicked in the popup
+	var killing = new Set();       // ids whose Kill was clicked in the Running queries tab
 
 	function formatDuration(ms) {
 		var s = Math.floor(ms / 1000);
@@ -1248,8 +1247,10 @@
 
 	function loadQueries() {
 		var btn = $('queriesRefresh');
+		var epoch = state.epoch;
 		btn.classList.add('busy');
 		return api('/api/queries').then(function (r) {
+			if (epoch !== state.epoch) return;   // signed out meanwhile
 			showFormError('queriesError', '');
 			renderQueries(r);
 		}, function (e) {
@@ -1323,26 +1324,32 @@
 		queriesTimer = null;
 	}
 
-	/** Options › Running queries: the list of unfinished queries, refreshed every 2 seconds. */
+	/**
+	 * Refreshes the Running queries tab every 2 seconds while it is in front, and right away when it comes back to the
+	 * front. Called by selectTab: showing another tab, closing this one or signing out stops the timer.
+	 */
+	function syncQueriesTimer() {
+		if (activeTab === 'queries' && isTabOpen('queries')) {
+			if (queriesTimer) return;
+			loadQueries();
+			queriesTimer = setInterval(function () { if (!document.hidden) loadQueries(); }, 2000);
+		} else {
+			stopQueriesTimer();
+		}
+	}
+
+	/** Options › Running queries: a tab with the list of unfinished queries (#42). */
 	$('optQueries').addEventListener('click', function () {
 		closeMenus();
-		$('queriesList').textContent = '';
-		$('queriesList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
-		showFormError('queriesError', '');
-		queriesDialog.showModal();
-		$('queriesClose').focus();
-		loadQueries();
-		stopQueriesTimer();
-		queriesTimer = setInterval(function () { if (!document.hidden) loadQueries(); }, 2000);
+		if (!isTabOpen('queries')) {
+			$('queriesScope').textContent = '';
+			$('queriesList').textContent = '';
+			$('queriesList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
+			showFormError('queriesError', '');
+		}
+		openTab('queries');
 	});
 	$('queriesRefresh').addEventListener('click', loadQueries);
-	$('queriesClose').addEventListener('click', function () { queriesDialog.close(); });
-	queriesDialog.addEventListener('close', function () {
-		stopQueriesTimer();
-		// it was opened from the Options menu, which is closed now: give the focus back to the menu button
-		if (!document.activeElement || document.activeElement === document.body) $('optionsBtn').focus();
-	});
-	queriesDialog.addEventListener('mousedown', function (event) { if (event.target === queriesDialog) queriesDialog.close(); });
 
 	function showResult(s, r) {
 		var body = s.view;
@@ -1596,7 +1603,8 @@
 	}
 
 	registerTab('query', tabBox('query'), $('queryPane'), mainSession);
-	[['users', 'usersPage'], ['roles', 'rolesPage'], ['settings', 'settingsPage'], ['extensions', 'extensionsPage'], ['loadext', 'loadExtPage']]
+	[['users', 'usersPage'], ['roles', 'rolesPage'], ['settings', 'settingsPage'], ['extensions', 'extensionsPage'], ['loadext', 'loadExtPage'],
+		['queries', 'queriesPage']]
 		.forEach(function (t) { registerTab(t[0], tabBox(t[0]), $(t[1])); });
 
 	function isTabOpen(name) { return !!tabs[name] && !tabs[name].box.hidden; }
@@ -1630,6 +1638,7 @@
 				loadEditor(current);
 				t.pane.setAttribute('aria-labelledby', t.button.id);
 			}
+			syncQueriesTimer();
 		}
 		if (focus) t.button.focus();
 	}

@@ -35,6 +35,7 @@ First release.
   queries** moved from the editor toolbar to the **Options** menu.
 
 ### Clients and deployment
+- **Running queries** opens as a tab next to the Shell tabs instead of a popup, refreshed while it is in front (#42).
 - JDBC driver (`opencanard-jdbc-driver-0.1.0-all.jar`) with TLS options, and a DBeaver plugin.
 - Server distribution zip with start scripts, a Docker image, and a systemd install script for Red Hat family
   distributions.
