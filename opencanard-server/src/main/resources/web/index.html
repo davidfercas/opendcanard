@@ -33,6 +33,8 @@
 	<symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 1.8 13 3.6v4c0 3.1-2.1 5.4-5 6.6-2.9-1.2-5-3.5-5-6.6v-4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.8 8l1.6 1.6 2.9-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 	<symbol id="i-sliders" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10" cy="4.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="6" cy="11.5" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
 	<symbol id="i-plug" viewBox="0 0 16 16"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+	<symbol id="i-options" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
+	<symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.6 8l-2.1 1.8M8 10.2h3.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 	<symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.8v10.4A5.2 5.2 0 0 0 8 2.8z" fill="currentColor"/></symbol>
 </svg>
 
@@ -56,7 +58,14 @@
 		<img src="logo.png" alt="" width="28" height="28" class="bar-logo">
 		<span class="bar-title">OpenCanard</span>
 		<span class="bar-spacer"></span>
-		<button id="myExtBtn" class="bar-btn text" type="button" hidden><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
+		<div class="admin-menu" id="optionsMenu">
+			<button id="optionsBtn" class="bar-btn text admin-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="optionsList"><svg class="ico"><use href="#i-options"/></svg>Options<svg class="ico chev"><use href="#i-chevron"/></svg></button>
+			<div id="optionsList" class="admin-list" role="menu" hidden>
+				<button id="optLoadExt" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
+				<button id="optShell" class="admin-item" type="button" role="menuitem" title="Open a new query tab"><svg class="ico"><use href="#i-terminal"/></svg>Shell</button>
+				<button id="optQueries" class="admin-item" type="button" role="menuitem" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
+			</div>
+		</div>
 		<div class="admin-menu" id="adminMenu" hidden>
 			<button id="adminBtn" class="bar-btn text admin-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="adminList"><svg class="ico"><use href="#i-gear"/></svg>Administration<svg class="ico chev"><use href="#i-chevron"/></svg></button>
 			<div id="adminList" class="admin-list" role="menu" hidden>
@@ -96,10 +105,10 @@
 		<div class="split split-v" id="splitV" role="separator" aria-orientation="vertical" aria-label="Resize structure panel" tabindex="0"></div>
 
 		<main class="main" id="main">
-			<!-- Tabs (#40): Query is always there; Administration pages open as closable tabs next to it -->
+			<!-- Tabs (#40): Shell 1 is always there; more Shell tabs and the Options / Administration pages open as closable tabs next to it -->
 			<div class="tabs" id="tabBar" role="tablist" aria-label="Console pages">
 				<div class="tab" data-tab="query" role="presentation">
-					<button id="tabQuery" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="queryPane"><svg class="ico"><use href="#i-play"/></svg>Query</button>
+					<button id="tabQuery" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="queryPane"><svg class="ico"><use href="#i-terminal"/></svg>Shell 1</button>
 				</div>
 				<div class="tab" data-tab="users" role="presentation" hidden>
 					<button id="tabUsers" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="usersPage" tabindex="-1"><svg class="ico"><use href="#i-users"/></svg>Users</button>
@@ -114,8 +123,12 @@
 					<button class="tab-close" type="button" data-close="settings" title="Close DuckDB settings" aria-label="Close DuckDB settings">&times;</button>
 				</div>
 				<div class="tab" data-tab="extensions" role="presentation" hidden>
-					<button id="tabExtensions" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extensionsPage" tabindex="-1"><svg class="ico"><use href="#i-plug"/></svg>Extensions</button>
-					<button class="tab-close" type="button" data-close="extensions" title="Close Extensions" aria-label="Close Extensions">&times;</button>
+					<button id="tabExtensions" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="extensionsPage" tabindex="-1"><svg class="ico"><use href="#i-plug"/></svg>Install Extensions</button>
+					<button class="tab-close" type="button" data-close="extensions" title="Close Install Extensions" aria-label="Close Install Extensions">&times;</button>
+				</div>
+				<div class="tab" data-tab="loadext" role="presentation" hidden>
+					<button id="tabLoadExt" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="loadExtPage" tabindex="-1"><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
+					<button class="tab-close" type="button" data-close="loadext" title="Close Load Extensions" aria-label="Close Load Extensions">&times;</button>
 				</div>
 			</div>
 
@@ -136,7 +149,6 @@
 						</div>
 						<span class="hint"><kbd>Ctrl</kbd> <kbd>Enter</kbd> runs the selection, or everything</span>
 						<span class="bar-spacer"></span>
-						<button id="queriesBtn" class="btn queries-btn" type="button" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
 						<label for="maxRows" class="inline-label">Row limit</label>
 						<select id="maxRows">
 							<option value="100">100</option>
@@ -243,16 +255,32 @@
 			<section id="extensionsPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabExtensions" hidden>
 				<div class="page-body">
 					<div class="dialog-head">
-						<h2 id="extensionsTitle">Extensions</h2>
+						<h2 id="extensionsTitle">Install Extensions</h2>
 						<span id="extensionsCount" class="dialog-sub"></span>
 						<span class="bar-spacer"></span>
 						<input id="extensionsFilter" class="ext-filter" type="search" placeholder="Filter extensions" aria-label="Filter extensions" spellcheck="false" autocomplete="off">
 						<button id="extensionsRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
 					</div>
-					<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server; <b>Load</b> loads one in the metadata database, which admins use, until the server restarts. Users load extensions in their own database from their Extensions menu (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
+					<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server. Loading one is done in <b>Options › Load Extensions</b>: by admins in the metadata database, by users in their own database (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
 					<p id="extensionsError" class="form-error" role="alert" hidden></p>
 					<p id="extensionsNotice" class="test-result ok" role="status" hidden></p>
 					<div id="extensionsList" class="queries-list" aria-live="polite"></div>
+				</div>
+			</section>
+
+			<!-- Options: Load Extensions (#41). Users load in their own database (LOAD_EXTENSIONS), admins in the metadata database -->
+			<section id="loadExtPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabLoadExt" hidden>
+				<div class="page-body">
+					<div class="dialog-head">
+						<h2 id="myExtTitle">Load Extensions</h2>
+						<span id="myExtCount" class="dialog-sub"></span>
+						<span class="bar-spacer"></span>
+						<button id="myExtRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
+					</div>
+					<p id="myExtNote" class="dialog-note"></p>
+					<p id="myExtError" class="form-error" role="alert" hidden></p>
+					<p id="myExtNotice" class="test-result ok" role="status" hidden></p>
+					<div id="myExtList" class="queries-list" aria-live="polite"></div>
 				</div>
 			</section>
 		</main>
@@ -475,26 +503,6 @@
 			<button type="submit" class="btn danger" id="deleteRoleConfirm">Delete role</button>
 		</div>
 	</form>
-</dialog>
-
-<!-- Extensions the user loads in its own database (privilege LOAD_EXTENSIONS) -->
-<dialog id="myExtDialog" class="dialog wide" aria-labelledby="myExtTitle">
-	<div class="dialog-body">
-		<div class="dialog-head">
-			<h2 id="myExtTitle">Extensions</h2>
-			<span id="myExtCount" class="dialog-sub"></span>
-			<span class="bar-spacer"></span>
-			<button id="myExtRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
-		</div>
-		<p class="dialog-note">Tick <b>Load</b> to load an extension in your database now and every time you sign in. Only extensions an admin installed are listed. A change reopens your database, so it waits for your running queries to finish.</p>
-		<p id="myExtError" class="form-error" role="alert" hidden></p>
-		<p id="myExtNotice" class="test-result ok" role="status" hidden></p>
-		<div id="myExtList" class="queries-list" aria-live="polite"></div>
-		<div class="dialog-actions">
-			<span class="bar-spacer"></span>
-			<button type="button" class="btn" id="myExtClose">Close</button>
-		</div>
-	</div>
 </dialog>
 
 <script src="sql.js"></script>

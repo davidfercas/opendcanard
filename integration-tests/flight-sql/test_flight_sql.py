@@ -513,6 +513,8 @@ def test_s3_storages_stay_reachable_and_other_buckets_do_not():
     user = ("s3user", "s3user-pw")
     rest("POST", "/management/users", {"username": user[0], "password": user[1]}, auth=ADMIN)
     try:
+        # adding a storage needs LOAD_EXTENSIONS since #39 (UserConnections.canManageSources)
+        rest("PUT", f"/management/users/{user[0]}/privileges/LOAD_EXTENSIONS", auth=ADMIN)
         rest("POST", "/api/storages", {"name": "probe", "bucket": "opencanard-sandbox-probe", "region": "eu-west-1",
                                        "accessKeyId": "AKIAOPENCANARDTEST", "secretAccessKey": "not-a-real-secret"},
              auth=user)

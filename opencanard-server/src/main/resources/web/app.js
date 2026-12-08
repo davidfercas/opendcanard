@@ -12,10 +12,6 @@
 		columns: {},            // table key -> column list, loaded when a table is opened in the tree
 		expanded: new Set(),
 		selected: null,
-		result: null,
-		running: false,
-		queryId: null,            // id of the query this tab is running, to kill it
-		renderId: 0,
 		storages: [],
 		sources: [],          // MySQL, PostgreSQL, SQLite and Delta sources (#39)
 		sourceCatalog: {},    // source name -> { loading, error, schemas }
@@ -119,10 +115,6 @@
 		state.columns = {};
 		state.expanded = new Set();
 		state.selected = null;
-		state.result = null;
-		state.renderId++;
-		state.queryId = null;
-		setRunning(false);
 		state.history = [];
 		state.storages = [];
 		state.sources = [];
@@ -135,7 +127,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['queriesDialog', 'storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'myExtDialog', 'sourceDialog'].forEach(function (id) {
+		['queriesDialog', 'storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close(); // closing the running-queries dialog also stops its refresh timer
 		});
@@ -143,16 +135,11 @@
 		$('refreshBtn').classList.remove('busy');
 		$('filter').value = '';
 		$('tree').textContent = '';
-		setStatus(null, 'Nothing run yet');
-		$('copyBtn').hidden = true;
-		$('csvBtn').hidden = true;
-		$('resultBody').textContent = '';
 		closeHistory();
 		$('historyList').textContent = '';
-		closeAdminMenu();
-		closeAllTabs();
+		closeMenus();
+		closeAllTabs();   // also empties Shell 1's result and removes the other Shell tabs
 		$('adminMenu').hidden = true;
-		$('myExtBtn').hidden = true;
 		$('usersList').textContent = '';
 		$('rolesList').textContent = '';
 		state.users = [];
@@ -209,7 +196,6 @@
 			$('app').hidden = false;
 			$('who').textContent = session.username + (session.admin ? ' (admin)' : '');
 			$('adminMenu').hidden = !session.admin; // the server checks the role again on every call
-			$('myExtBtn').hidden = session.admin || !session.loadExtensions; // privilege LOAD_EXTENSIONS
 			$('connLabel').textContent = session.admin ? 'Metadata database' : session.readOnly ? 'Personal database (read-only)' : 'Personal database';
 			state.manageSources = !!session.manageSources; // the server checks it again on every change
 			$('addStorageBtn').hidden = !state.manageSources;
@@ -410,6 +396,7 @@
 	$('refreshBtn').addEventListener('click', function () { state.columns = {}; loadCatalog(false); });
 
 	function openTable(db, schema, table, multiDb) {
+		showQueryTab();
 		$('sql').value = U.selectAll(schema, table, 100, multiDb ? db : null);
 		onEditorChange();
 		run();
@@ -826,7 +813,7 @@
 			btn.title = file.url + '\n' + file.modified;
 			var sample = U.sampleQuery(file.url, 100);
 			if (!sample) { into.push(btn); return; }
-			var run = function () { $('sql').value = sample; onEditorChange(); runQuery(); };
+			var run = function () { showQueryTab(); $('sql').value = sample; onEditorChange(); runQuery(); };
 			btn.addEventListener('dblclick', run);
 			var play = el('button', { type: 'button', class: 'open-btn', title: 'Select rows from ' + file.name, 'aria-label': 'Select rows from ' + file.name }, [icon('i-play')]);
 			play.addEventListener('click', run);
@@ -1036,7 +1023,7 @@
 		hl.firstChild.innerHTML = U.highlight(sqlBox.value) + '\n';
 		hl.scrollTop = sqlBox.scrollTop;
 		hl.scrollLeft = sqlBox.scrollLeft;
-		store('oc.sql', sqlBox.value);
+		if (current === mainSession) store('oc.sql', sqlBox.value); // only Shell 1 is kept after a reload
 	}
 
 	sqlBox.addEventListener('input', onEditorChange);
@@ -1048,6 +1035,65 @@
 		}
 	});
 	$('runBtn').addEventListener('click', run);
+
+	// ---------- query tabs (#41): the Shell tabs share the editor and the result area ----------
+
+	/**
+	 * One query tab: its SQL, its result and its running query. The tab shown has its SQL in the editor and its
+	 * result view in #resultBody; the others keep theirs here, and a query keeps running in a tab that is not shown.
+	 */
+	function newSession(name, label) {
+		return { name: name, label: label, sql: '', selStart: 0, selEnd: 0, top: 0, left: 0, rTop: 0, rLeft: 0,
+			view: el('div', { class: 'result-view' }), status: { html: null, text: 'Nothing run yet' }, hasRows: false,
+			result: null, running: false, killing: false, queryId: null, renderId: 0, closed: false };
+	}
+
+	var mainSession = newSession('query', 'Shell 1');   // the first Shell tab, always there
+	var current = mainSession;     // the query tab whose SQL is in the editor: the one shown, or the last one shown
+
+	function saveEditor(s) {
+		var body = $('resultBody');
+		s.sql = sqlBox.value;
+		s.selStart = sqlBox.selectionStart;
+		s.selEnd = sqlBox.selectionEnd;
+		s.top = sqlBox.scrollTop;
+		s.left = sqlBox.scrollLeft;
+		s.rTop = body.scrollTop;
+		s.rLeft = body.scrollLeft;
+	}
+
+	function loadEditor(s) {
+		var body = $('resultBody');
+		sqlBox.value = s.sql;
+		hl.firstChild.innerHTML = U.highlight(s.sql) + '\n';
+		sqlBox.setSelectionRange(s.selStart, s.selEnd);
+		sqlBox.scrollTop = s.top;
+		sqlBox.scrollLeft = s.left;
+		hl.scrollTop = sqlBox.scrollTop;
+		hl.scrollLeft = sqlBox.scrollLeft;
+		if (body.firstChild !== s.view || body.childNodes.length !== 1) {
+			body.textContent = '';
+			body.appendChild(s.view);
+		}
+		body.scrollTop = s.rTop;
+		body.scrollLeft = s.rLeft;
+		renderStatus(s);
+		renderRowButtons(s);
+		renderRunButtons(s);
+	}
+
+	/** The query tab running a query of this browser tab, if any. */
+	function sessionOfQuery(id) {
+		var found = null;
+		Object.keys(tabs).forEach(function (n) {
+			var t = tabs[n].session;
+			if (t && id && t.queryId === id) found = t;
+		});
+		return found;
+	}
+
+	/** Shows the Shell tab whose SQL is in the editor (the one used last). */
+	function showQueryTab() { selectTab(current.name); }
 
 	// ---------- run and show results ----------
 
@@ -1061,13 +1107,28 @@
 		return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
 	}
 
-	function setRunning(on) {
-		state.running = on;
-		$('runBtn').disabled = on;
+	function setRunning(s, on) {
+		s.running = on;
+		s.killing = false;
+		if (s === current) renderRunButtons(s);
+	}
+
+	function renderRunButtons(s) {
+		$('runBtn').disabled = s.running;
 		var kill = $('killBtn');
-		kill.hidden = !on;
-		kill.disabled = false;
-		kill.lastChild.textContent = 'Kill';
+		kill.hidden = !s.running;
+		kill.disabled = s.killing;
+		kill.lastChild.textContent = s.killing ? 'Killing…' : 'Kill';
+	}
+
+	function renderRowButtons(s) {
+		$('copyBtn').hidden = !s.hasRows;
+		$('csvBtn').hidden = !s.hasRows;
+	}
+
+	function setRows(s, on) {
+		s.hasRows = on;
+		if (s === current) renderRowButtons(s);
 	}
 
 	function killQuery(id) {
@@ -1075,36 +1136,37 @@
 	}
 
 	$('killBtn').addEventListener('click', function () {
-		if (!state.running || !state.queryId) return;
-		var kill = $('killBtn');
-		kill.disabled = true;
-		kill.lastChild.textContent = 'Killing…';
-		setStatus('Cancelling…');
-		killQuery(state.queryId).catch(function (e) {
+		var s = current;
+		if (!s.running || !s.queryId) return;
+		s.killing = true;
+		renderRunButtons(s);
+		setStatus(s, 'Cancelling…');
+		killQuery(s.queryId).catch(function (e) {
 			// 404: it finished in the meantime, its result is on its way
 			if (e.status !== 404) {
-				kill.disabled = false;
-				kill.lastChild.textContent = 'Kill';
-				setStatus('Running…', ' (could not cancel: ' + e.message + ')');
+				s.killing = false;
+				if (s === current) renderRunButtons(s);
+				setStatus(s, 'Running…', ' (could not cancel: ' + e.message + ')');
 			}
 		});
 	});
 
 	function run() {
-		selectTab('query');
-		if (state.running) return;
+		showQueryTab();
+		var s = current;     // the result goes to this tab, even if another one is shown when it arrives
+		if (s.running) return;
 		var text = sqlBox.value;
 		var selected = text.slice(sqlBox.selectionStart, sqlBox.selectionEnd);
 		var sql = selected.trim() ? selected : text;
 		if (!sql.trim()) {
-			showError('There is no SQL to run. Type a statement in the editor.');
+			showError(s, 'There is no SQL to run. Type a statement in the editor.');
 			return;
 		}
 
 		var queryId = newQueryId();
-		state.queryId = queryId;
-		setRunning(true);
-		setStatus('Running…');
+		s.queryId = queryId;
+		setRunning(s, true);
+		setStatus(s, 'Running…');
 		var started = performance.now();
 		var epoch = state.epoch;
 
@@ -1113,8 +1175,10 @@
 				if (epoch !== state.epoch) return; // signed out (or in as someone else) while it ran
 				result.clientMs = Math.round(performance.now() - started);
 				addToHistory(sql, true, result.columns.length ? plural(result.rowCount, 'row') + (result.truncated ? '+' : '') : result.message);
-				state.result = result;
-				showResult(result);
+				if (!s.closed) {
+					s.result = result;
+					showResult(s, result);
+				}
 				if (result.columns.length === 0 || result.statements > 1 || /\b(create|drop|alter|attach|detach|rename)\b/i.test(sql)) {
 					loadCatalog(false); // the script may have changed the structure
 				}
@@ -1122,46 +1186,45 @@
 				if (epoch !== state.epoch) return;
 				var cancelled = e.data && e.data.cancelled;
 				addToHistory(sql, false, cancelled ? 'Cancelled' : 'Failed');
-				if (cancelled) showCancelled(e.message, /;\s*\S/.test(sql)); // more than one statement
-				else showError(e.message);
+				if (s.closed) return;
+				if (cancelled) showCancelled(s, e.message, /;\s*\S/.test(sql)); // more than one statement
+				else showError(s, e.message);
 			})
 			.then(function () {
 				if (epoch !== state.epoch) return;
-				state.queryId = null;
-				setRunning(false);
+				s.queryId = null;
+				setRunning(s, false);
 			});
 	}
 
-	function setStatus(html, text) {
+	function setStatus(s, html, text) {
+		s.status = { html: html || null, text: text || '' };
+		if (s === current) renderStatus(s);
+	}
+
+	function renderStatus(s) {
 		var status = $('resultStatus');
 		status.textContent = '';
-		if (html) {
-			var strong = el('strong', { text: html });
-			status.appendChild(strong);
-		}
-		if (text) status.appendChild(document.createTextNode(text));
+		if (s.status.html) status.appendChild(el('strong', { text: s.status.html }));
+		if (s.status.text) status.appendChild(document.createTextNode(s.status.text));
 	}
 
-	function showError(message) {
-		state.result = null;
-		state.renderId++;
-		setStatus('Failed');
-		$('copyBtn').hidden = true;
-		$('csvBtn').hidden = true;
-		var body = $('resultBody');
-		body.textContent = '';
-		body.appendChild(el('div', { class: 'error-box', role: 'alert', text: message }));
+	function showError(s, message) {
+		s.result = null;
+		s.renderId++;
+		setStatus(s, 'Failed');
+		setRows(s, false);
+		s.view.textContent = '';
+		s.view.appendChild(el('div', { class: 'error-box', role: 'alert', text: message }));
 	}
 
-	function showCancelled(message, script) {
-		state.result = null;
-		state.renderId++;
-		setStatus('Cancelled');
-		$('copyBtn').hidden = true;
-		$('csvBtn').hidden = true;
-		var body = $('resultBody');
-		body.textContent = '';
-		body.appendChild(el('div', { class: 'cancel-box', role: 'status', text: message + (script ? ' The statements of the script that ran before it are not undone.' : '') }));
+	function showCancelled(s, message, script) {
+		s.result = null;
+		s.renderId++;
+		setStatus(s, 'Cancelled');
+		setRows(s, false);
+		s.view.textContent = '';
+		s.view.appendChild(el('div', { class: 'cancel-box', role: 'status', text: message + (script ? ' The statements of the script that ran before it are not undone.' : '') }));
 	}
 
 	// ---------- running queries ----------
@@ -1218,11 +1281,11 @@
 		});
 		var tbody = el('tbody');
 		r.queries.forEach(function (q) {
-			var mine = q.id === state.queryId;
+			var mine = sessionOfQuery(q.id);   // a query of one of this browser tab's query tabs
 			var tr = el('tr', { class: q.state === 'cancelling' ? 'is-cancelling' : '' });
 			if (r.allUsers) tr.appendChild(el('td', { class: 'q-user', text: q.user }));
 			var source = el('td', { class: 'q-source', text: q.source });
-			if (mine) source.appendChild(el('span', { class: 'q-tag', text: 'this tab' }));
+			if (mine) source.appendChild(el('span', { class: 'q-tag', text: mine.label, title: 'Running in the tab ' + mine.label }));
 			tr.appendChild(source);
 			tr.appendChild(el('td', { class: 'q-time', text: formatTime(q.startedAt) }));
 			tr.appendChild(el('td', { class: 'q-time num', text: formatDuration(q.elapsedMs) }));
@@ -1236,7 +1299,7 @@
 				killing.add(q.id);
 				kill.disabled = true;
 				kill.lastChild.textContent = 'Killing…';
-				if (mine) setStatus('Cancelling…');
+				if (mine) setStatus(mine, 'Cancelling…');
 				killQuery(q.id).then(loadQueries, function (e) {
 					killing.delete(q.id);
 					if (e.status === 404) { loadQueries(); return; } // it finished meanwhile
@@ -1260,7 +1323,9 @@
 		queriesTimer = null;
 	}
 
-	$('queriesBtn').addEventListener('click', function () {
+	/** Options › Running queries: the list of unfinished queries, refreshed every 2 seconds. */
+	$('optQueries').addEventListener('click', function () {
+		closeMenus();
 		$('queriesList').textContent = '';
 		$('queriesList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
 		showFormError('queriesError', '');
@@ -1272,27 +1337,29 @@
 	});
 	$('queriesRefresh').addEventListener('click', loadQueries);
 	$('queriesClose').addEventListener('click', function () { queriesDialog.close(); });
-	queriesDialog.addEventListener('close', stopQueriesTimer);
+	queriesDialog.addEventListener('close', function () {
+		stopQueriesTimer();
+		// it was opened from the Options menu, which is closed now: give the focus back to the menu button
+		if (!document.activeElement || document.activeElement === document.body) $('optionsBtn').focus();
+	});
 	queriesDialog.addEventListener('mousedown', function (event) { if (event.target === queriesDialog) queriesDialog.close(); });
 
-	function showResult(r) {
-		var body = $('resultBody');
+	function showResult(s, r) {
+		var body = s.view;
 		body.textContent = '';
-		var renderId = ++state.renderId;
+		var renderId = ++s.renderId;
 		var many = r.statements > 1 ? ', result of the last of ' + r.statements + ' statements' : '';
 		var time = ' in ' + r.elapsedMs + ' ms';
 
 		if (r.columns.length === 0) {
-			setStatus(r.message, time + many);
-			$('copyBtn').hidden = true;
-			$('csvBtn').hidden = true;
+			setStatus(s, r.message, time + many);
+			setRows(s, false);
 			body.appendChild(el('div', { class: 'ok-box', text: r.message + '.' }));
 			return;
 		}
 
-		setStatus(plural(r.rowCount, 'row') + (r.truncated ? ' shown, more exist' : ''), time + many);
-		$('copyBtn').hidden = false;
-		$('csvBtn').hidden = false;
+		setStatus(s, plural(r.rowCount, 'row') + (r.truncated ? ' shown, more exist' : ''), time + many);
+		setRows(s, true);
 
 		if (r.rowCount === 0) {
 			body.appendChild(el('div', { class: 'empty', text: 'The query ran and returned no rows.' }));
@@ -1310,7 +1377,7 @@
 		var next = 0;
 		var CHUNK = 400;
 		(function addRows() {
-			if (renderId !== state.renderId) return; // a newer result replaced this one
+			if (renderId !== s.renderId) return; // a newer result replaced this one, or the tab was closed
 			var frag = document.createDocumentFragment();
 			var end = Math.min(next + CHUNK, r.rows.length);
 			for (; next < end; next++) {
@@ -1330,10 +1397,10 @@
 		})();
 	}
 
-	function csvOfResult() { return U.toCsv(state.result.columns, state.result.rows); }
+	function csvOfResult() { return U.toCsv(current.result.columns, current.result.rows); }
 
 	$('copyBtn').addEventListener('click', function () {
-		if (!state.result) return;
+		if (!current.result) return;
 		var csv = csvOfResult();
 		var done = function () { var b = $('copyBtn'); b.textContent = 'Copied'; setTimeout(function () { b.textContent = 'Copy as CSV'; }, 1500); };
 		if (navigator.clipboard && window.isSecureContext) {
@@ -1354,7 +1421,7 @@
 	}
 
 	$('csvBtn').addEventListener('click', function () {
-		if (!state.result) return;
+		if (!current.result) return;
 		var blob = new Blob([csvOfResult()], { type: 'text/csv;charset=utf-8' });
 		var a = el('a', { href: URL.createObjectURL(blob), download: 'result.csv' });
 		document.body.appendChild(a);
@@ -1471,46 +1538,68 @@
 
 	// ---------- administration (admin role only) ----------
 
-	function openAdminMenu() {
-		$('adminList').hidden = false;
-		$('adminBtn').setAttribute('aria-expanded', 'true');
-		$('adminUsers').focus();
+	// Options (every user, #41) and Administration (admins): drop-down menus of the top bar.
+	var MENUS = [{ wrap: 'optionsMenu', btn: 'optionsBtn', list: 'optionsList' }, { wrap: 'adminMenu', btn: 'adminBtn', list: 'adminList' }];
+
+	function openMenu(m) {
+		closeMenus();
+		$(m.list).hidden = false;
+		$(m.btn).setAttribute('aria-expanded', 'true');
+		var first = $(m.list).querySelector('.admin-item');
+		if (first) first.focus();
 	}
 
-	function closeAdminMenu() {
-		$('adminList').hidden = true;
-		$('adminBtn').setAttribute('aria-expanded', 'false');
+	function closeMenus() {
+		MENUS.forEach(function (m) {
+			$(m.list).hidden = true;
+			$(m.btn).setAttribute('aria-expanded', 'false');
+		});
 	}
 
-	$('adminBtn').addEventListener('click', function () {
-		if ($('adminList').hidden) openAdminMenu(); else closeAdminMenu();
+	MENUS.forEach(function (m) {
+		$(m.btn).addEventListener('click', function () {
+			if ($(m.list).hidden) openMenu(m); else closeMenus();
+		});
+		$(m.wrap).addEventListener('keydown', function (event) {
+			if (event.key === 'Escape' && !$(m.list).hidden) {
+				closeMenus();
+				$(m.btn).focus();
+				event.preventDefault();
+			}
+			if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !$(m.list).hidden) {
+				var items = Array.prototype.slice.call($(m.list).querySelectorAll('.admin-item'));
+				var i = items.indexOf(document.activeElement);
+				var next = event.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1);
+				if (items[next]) { items[next].focus(); event.preventDefault(); }
+			}
+		});
 	});
 	document.addEventListener('click', function (event) {
-		if (!$('adminList').hidden && !$('adminMenu').contains(event.target)) closeAdminMenu();
-	});
-	$('adminMenu').addEventListener('keydown', function (event) {
-		if (event.key === 'Escape' && !$('adminList').hidden) {
-			closeAdminMenu();
-			$('adminBtn').focus();
-			event.preventDefault();
-		}
-		if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !$('adminList').hidden) {
-			var items = Array.prototype.slice.call($('adminList').querySelectorAll('.admin-item'));
-			var i = items.indexOf(document.activeElement);
-			var next = event.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1);
-			if (items[next]) { items[next].focus(); event.preventDefault(); }
-		}
+		MENUS.forEach(function (m) {
+			if (!$(m.list).hidden && !$(m.wrap).contains(event.target)) {
+				$(m.list).hidden = true;
+				$(m.btn).setAttribute('aria-expanded', 'false');
+			}
+		});
 	});
 
-	// ---------- tabs (#40): Query plus the Administration pages ----------
+	// ---------- tabs: Shell tabs (#41) and the Administration / Options pages (#40) ----------
 
-	var TAB_PANES = { query: 'queryPane', users: 'usersPage', roles: 'rolesPage', settings: 'settingsPage', extensions: 'extensionsPage' };
+	var tabs = {};            // name -> { box, button, pane, session }; session only for query tabs
 	var activeTab = 'query';
-	var queryScroll = null;   // editor and result scroll, kept while the Query pane is hidden
+	var shellCount = 1;      // Shell 1 is the first tab, which is always there
 
 	function tabBox(name) { return $('tabBar').querySelector('.tab[data-tab="' + name + '"]'); }
-	function tabButton(name) { return tabBox(name).querySelector('[role=tab]'); }
-	function isTabOpen(name) { return !tabBox(name).hidden; }
+
+	function registerTab(name, box, pane, session) {
+		tabs[name] = { box: box, button: box.querySelector('[role=tab]'), pane: pane, session: session || null };
+	}
+
+	registerTab('query', tabBox('query'), $('queryPane'), mainSession);
+	[['users', 'usersPage'], ['roles', 'rolesPage'], ['settings', 'settingsPage'], ['extensions', 'extensionsPage'], ['loadext', 'loadExtPage']]
+		.forEach(function (t) { registerTab(t[0], tabBox(t[0]), $(t[1])); });
+
+	function isTabOpen(name) { return !!tabs[name] && !tabs[name].box.hidden; }
 
 	/** Names of the tabs on screen, in the order they are shown. */
 	function openTabs() {
@@ -1519,36 +1608,35 @@
 	}
 
 	function selectTab(name, focus) {
+		var t = tabs[name];
+		if (!t) return;
 		if (name !== activeTab) {
-			if (activeTab === 'query') {
-				var body = $('resultBody');
-				queryScroll = { top: sqlBox.scrollTop, left: sqlBox.scrollLeft, rTop: body.scrollTop, rLeft: body.scrollLeft };
-			}
+			var from = tabs[activeTab];
+			if (from && from.session) saveEditor(from.session);
 			activeTab = name;
-			Object.keys(TAB_PANES).forEach(function (n) {
+			var panes = [];
+			Object.keys(tabs).forEach(function (n) {
+				var x = tabs[n];
 				var on = n === name;
-				tabBox(n).classList.toggle('is-active', on);
-				var btn = tabButton(n);
-				btn.setAttribute('aria-selected', String(on));
-				btn.tabIndex = on ? 0 : -1;
-				$(TAB_PANES[n]).hidden = !on;
+				x.box.classList.toggle('is-active', on);
+				x.button.setAttribute('aria-selected', String(on));
+				x.button.tabIndex = on ? 0 : -1;
+				if (panes.indexOf(x.pane) < 0) panes.push(x.pane);
 			});
-			if (name === 'query' && queryScroll) {
-				// a hidden pane can lose its scroll position: put the editor and the result back where they were
-				sqlBox.scrollTop = queryScroll.top;
-				sqlBox.scrollLeft = queryScroll.left;
-				hl.scrollTop = sqlBox.scrollTop;
-				hl.scrollLeft = sqlBox.scrollLeft;
-				$('resultBody').scrollTop = queryScroll.rTop;
-				$('resultBody').scrollLeft = queryScroll.rLeft;
+			panes.forEach(function (p) { p.hidden = p !== t.pane; });
+			if (t.session) {
+				// the query tabs share one pane: put this tab's SQL, result and buttons in it
+				current = t.session;
+				loadEditor(current);
+				t.pane.setAttribute('aria-labelledby', t.button.id);
 			}
 		}
-		if (focus) tabButton(name).focus();
+		if (focus) t.button.focus();
 	}
 
-	/** Opens an Administration page as a tab (last in the strip) and shows it. True when it was open already. */
+	/** Opens a page as a tab (last in the strip) and shows it. True when it was open already. */
 	function openTab(name) {
-		var box = tabBox(name);
+		var box = tabs[name].box;
 		var wasOpen = !box.hidden;
 		if (!wasOpen) {
 			$('tabBar').appendChild(box);
@@ -1559,17 +1647,68 @@
 		return wasOpen;
 	}
 
-	/** Closes an Administration tab; closing the one in front goes back to Query. Query itself cannot be closed. */
-	function closeTab(name, focus) {
-		if (name === 'query' || !isTabOpen(name)) return;
-		tabBox(name).hidden = true;
-		if (activeTab === name) selectTab('query');
-		if (focus) tabButton(activeTab).focus();
+	/** Options › Shell: a new query tab with an empty editor. */
+	function newShell() {
+		shellCount++;
+		var name = 'shell-' + shellCount;
+		var label = 'Shell ' + shellCount;
+		var btn = el('button', { id: 'tab-' + name, class: 'tab-btn', type: 'button', role: 'tab', 'aria-selected': 'false',
+			'aria-controls': 'queryPane', tabindex: '-1' }, [icon('i-terminal'), document.createTextNode(label)]);
+		var close = el('button', { class: 'tab-close', type: 'button', 'data-close': name, title: 'Close ' + label,
+			'aria-label': 'Close ' + label, text: '×' });
+		var box = el('div', { class: 'tab', 'data-tab': name, role: 'presentation' }, [btn, close]);
+		$('tabBar').appendChild(box);
+		registerTab(name, box, $('queryPane'), newSession(name, label));
+		selectTab(name);
+		if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+		sqlBox.focus();
 	}
 
+	/** Removes a Shell tab; cancel: also cancel its running query (not on sign out, where it is just ignored). */
+	function removeShell(name, cancel) {
+		var t = tabs[name];
+		var s = t.session;
+		s.closed = true;
+		s.renderId++;   // stops a result that is still being drawn
+		if (cancel && s.running && s.queryId) killQuery(s.queryId).catch(function () { /* finished meanwhile */ });
+		t.box.remove();
+		delete tabs[name];
+		if (current === s) current = mainSession;
+	}
+
+	/** Closes a tab; closing the one in front goes back to Shell 1, which cannot be closed. */
+	function closeTab(name, focus) {
+		if (name === 'query' || !isTabOpen(name)) return;
+		if (activeTab === name) selectTab('query');
+		if (tabs[name].session) removeShell(name, true); else tabs[name].box.hidden = true;
+		if (focus) tabs[activeTab].button.focus();
+	}
+
+	/** Clean start: only Shell 1 stays, with its SQL but no result. */
 	function closeAllTabs() {
-		Object.keys(TAB_PANES).forEach(function (n) { closeTab(n); });
 		selectTab('query');
+		Object.keys(tabs).forEach(function (n) {
+			if (n === 'query') return;
+			if (tabs[n].session) removeShell(n, false); else tabs[n].box.hidden = true;
+		});
+		shellCount = 1;
+		var s = mainSession;
+		s.result = null;
+		s.renderId++;
+		s.queryId = null;
+		s.running = false;
+		s.killing = false;
+		s.hasRows = false;
+		s.status = { html: null, text: 'Nothing run yet' };
+		s.view.textContent = '';
+		var body = $('resultBody');
+		if (body.firstChild !== s.view || body.childNodes.length !== 1) {
+			body.textContent = '';
+			body.appendChild(s.view);
+		}
+		renderStatus(s);
+		renderRowButtons(s);
+		renderRunButtons(s);
 	}
 
 	$('tabBar').addEventListener('click', function (event) {
@@ -1589,15 +1728,20 @@
 	$('tabBar').addEventListener('keydown', function (event) {
 		if (!event.target.matches('[role=tab]')) return;
 		var name = event.target.closest('.tab').getAttribute('data-tab');
-		var tabs = openTabs();
-		var i = tabs.indexOf(name);
+		var list = openTabs();
+		var i = list.indexOf(name);
 		var next = null;
-		if (event.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
-		else if (event.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
-		else if (event.key === 'Home') next = tabs[0];
-		else if (event.key === 'End') next = tabs[tabs.length - 1];
+		if (event.key === 'ArrowRight') next = list[(i + 1) % list.length];
+		else if (event.key === 'ArrowLeft') next = list[(i - 1 + list.length) % list.length];
+		else if (event.key === 'Home') next = list[0];
+		else if (event.key === 'End') next = list[list.length - 1];
 		else if (event.key === 'Delete' && name !== 'query') { closeTab(name, true); event.preventDefault(); return; }
 		if (next) { selectTab(next, true); event.preventDefault(); }
+	});
+
+	$('optShell').addEventListener('click', function () {
+		closeMenus();
+		newShell();
 	});
 
 	function showNotice(id, message) {
@@ -1745,7 +1889,7 @@
 	}
 
 	$('adminUsers').addEventListener('click', function () {
-		closeAdminMenu();
+		closeMenus();
 		if (openTab('users')) { $('nuName').focus(); return; }   // already open: keep what was typed
 		$('newUserForm').reset();
 		rolePicker($('nuRoles'), [], []);
@@ -1950,7 +2094,7 @@
 	}
 
 	$('adminRoles').addEventListener('click', function () {
-		closeAdminMenu();
+		closeMenus();
 		if (openTab('roles')) { (editingRole && editingRole.builtIn ? $('roDesc') : $('roName')).focus(); return; }
 		editingRole = null;
 		$('roleForm').reset();
@@ -2108,24 +2252,51 @@
 		});
 	});
 
-	// ----- My extensions (privilege LOAD_EXTENSIONS): loaded in the user's database on every connection -----
+	// ----- Options › Load Extensions (#41): every user. Users load in their own database (privilege
+	// LOAD_EXTENSIONS) at every sign-in; admins load in the metadata database until the server restarts. -----
 
-	var myExtDialog = $('myExtDialog');
 	var myExtList = [];
 	var myExtBusy = {};
+	var myExtAdmin = false;    // admins go through the management API, on the metadata database
+
+	var MY_EXT_NOTE = {
+		user: 'Tick Load to load an extension in your database now and every time you sign in. Only extensions an admin installed are listed. A change reopens your database, so it waits for your running queries to finish.',
+		admin: 'You work on the metadata database. Tick Load to load an installed extension in it; it stays loaded until the server restarts (DuckDB cannot unload). Install or remove extensions in Administration › Install Extensions.'
+	};
+
+	/** An extension of /management/extensions in the shape of /api/extensions. */
+	function adminExtension(x) {
+		return { name: x.name, description: x.description, version: x.version, builtIn: x.builtIn, loaded: x.loaded, enabled: x.loaded };
+	}
 
 	function loadMyExtensions() {
 		var btn = $('myExtRefresh');
 		var epoch = state.epoch;
+		myExtAdmin = !!(state.session && state.session.admin);
+		$('myExtNote').textContent = MY_EXT_NOTE[myExtAdmin ? 'admin' : 'user'];
 		btn.classList.add('busy');
-		return api('/api/extensions').then(function (data) {
+		var call = myExtAdmin
+			? api('/management/extensions').then(function (data) {
+				return (data || []).filter(function (x) { return x.installed; }).map(adminExtension);
+			})
+			: api('/api/extensions').then(function (data) { return (data && data.extensions) || []; });
+		return call.then(function (list) {
 			if (epoch !== state.epoch) return;
-			myExtList = (data && data.extensions) || [];
+			myExtList = list;
 			renderMyExtensions();
 		}, function (e) {
 			if (epoch !== state.epoch) return;
-			$('myExtList').textContent = '';
-			showFormError('myExtError', e.message);
+			myExtList = [];
+			var box = $('myExtList');
+			box.textContent = '';
+			$('myExtCount').textContent = '';
+			if (e.status === 403) {
+				// no privilege LOAD_EXTENSIONS: the server says so, where the list would be
+				$('myExtNote').textContent = '';
+				box.appendChild(el('div', { class: 'queries-empty', text: e.message }));
+			} else {
+				showFormError('myExtError', e.message);
+			}
 		}).then(function () { btn.classList.remove('busy'); });
 	}
 
@@ -2133,13 +2304,18 @@
 		var list = $('myExtList');
 		list.textContent = '';
 		var on = myExtList.filter(function (x) { return x.enabled && !x.builtIn; }).length;
-		$('myExtCount').textContent = plural(myExtList.length, 'installed extension') + ' · ' + on + ' loaded at sign-in';
+		$('myExtCount').textContent = plural(myExtList.length, 'installed extension') + ' · ' + on
+			+ (myExtAdmin ? ' loaded in the metadata database' : ' loaded at sign-in');
 		if (myExtList.length === 0) {
-			list.appendChild(el('div', { class: 'queries-empty', text: 'No extension is installed yet. Ask an admin to install the ones you need.' }));
+			list.appendChild(el('div', { class: 'queries-empty', text: myExtAdmin
+				? 'No extension is installed yet. Install them in Administration › Install Extensions.'
+				: 'No extension is installed yet. Ask an admin to install the ones you need.' }));
 			return;
 		}
 		var head = el('tr');
-		[['Load', 'w-check'], ['Extension', ''], ['Version', 'w-version'], ['Now', 'w-loaded']].forEach(function (c) {
+		var cols = [['Load', 'w-check'], ['Extension', ''], ['Version', 'w-version']];
+		if (!myExtAdmin) cols.push(['Now', 'w-loaded']);
+		cols.forEach(function (c) {
 			var th = el('th', { text: c[0] });
 			if (c[1]) th.className = c[1];
 			head.appendChild(th);
@@ -2150,16 +2326,20 @@
 			var tr = el('tr', { class: busy ? 'is-busy' : '' });
 			var check = el('input', { type: 'checkbox', 'aria-label': (x.enabled ? 'Stop loading ' : 'Load ') + x.name });
 			check.checked = !!x.enabled;
-			check.disabled = busy || x.builtIn;
-			var status = busy ? (x.enabled ? 'Removing…' : 'Loading…') : x.builtIn ? 'Always' : x.enabled ? 'Yes' : 'No';
+			// DuckDB cannot unload: in the metadata database a loaded extension stays until the server restarts
+			check.disabled = busy || x.builtIn || (myExtAdmin && x.loaded);
+			var status = busy ? (x.enabled ? 'Removing…' : 'Loading…') : x.builtIn ? 'Always'
+				: myExtAdmin ? (x.loaded ? 'Loaded' : 'No') : x.enabled ? 'Yes' : 'No';
+			var title = x.builtIn ? 'Built into DuckDB: always loaded'
+				: myExtAdmin && x.loaded ? 'Loaded in the metadata database until the server restarts' : '';
 			check.addEventListener('change', function () { toggleMyExtension(x, check.checked); });
-			tr.appendChild(el('td', { class: 'e-check' }, [el('label', { title: x.builtIn ? 'Built into DuckDB: always loaded' : '' }, [check, el('span', { text: status })])]));
+			tr.appendChild(el('td', { class: 'e-check' }, [el('label', { title: title }, [check, el('span', { text: status })])]));
 			var name = el('td', { class: 'e-name' }, [el('b', { text: x.name })]);
 			if (x.builtIn) name.appendChild(el('span', { class: 'q-tag', text: 'built-in' }));
 			if (x.description) name.appendChild(el('span', { class: 'desc', text: x.description }));
 			tr.appendChild(name);
 			tr.appendChild(el('td', { class: 'e-version', text: x.version || '—' }));
-			tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—' }));
+			if (!myExtAdmin) tr.appendChild(el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—' }));
 			tbody.appendChild(tr);
 		});
 		list.appendChild(el('table', { class: 'grid queries extensions' }, [el('thead', {}, [head]), tbody]));
@@ -2171,33 +2351,39 @@
 		myExtBusy[x.name] = true;
 		renderMyExtensions();
 		var epoch = state.epoch;
-		api('/api/extensions/' + encodeURIComponent(x.name), { method: load ? 'PUT' : 'DELETE' }).then(function (updated) {
+		var admin = myExtAdmin;
+		var call = admin
+			? api('/management/extensions/' + encodeURIComponent(x.name) + '/load', { method: 'POST' }).then(adminExtension)
+			: api('/api/extensions/' + encodeURIComponent(x.name), { method: load ? 'PUT' : 'DELETE' });
+		call.then(function (updated) {
 			if (epoch !== state.epoch) return;
 			myExtList = myExtList.map(function (e) { return e.name === x.name ? updated : e; });
-			var msg = updated && updated.pending ? updated.pending
+			var msg = admin ? x.name + ' is loaded in the metadata database until the server restarts.'
+				: updated && updated.pending ? updated.pending
 				: updated && updated.warning ? updated.warning
 				: load ? x.name + ' is loaded, and will be every time you sign in.'
 				: x.name + ' is no longer loaded.';
 			showNotice('myExtNotice', msg);
 		}, function (e) {
 			if (epoch !== state.epoch) return;
-			showFormError('myExtError', e.message);
+			showFormError('myExtError', admin ? adminError(e) : e.message);
 		}).then(function () {
 			delete myExtBusy[x.name];
 			if (epoch === state.epoch) renderMyExtensions();
 		});
 	}
 
-	$('myExtBtn').addEventListener('click', function () {
+	$('optLoadExt').addEventListener('click', function () {
+		closeMenus();
+		if (openTab('loadext')) return;   // already open: keep it as it is (its reload button reads it again)
 		showFormError('myExtError', '');
 		showNotice('myExtNotice', '');
+		$('myExtCount').textContent = '';
 		$('myExtList').textContent = '';
 		$('myExtList').appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
-		myExtDialog.showModal();
 		loadMyExtensions();
 	});
 	$('myExtRefresh').addEventListener('click', loadMyExtensions);
-	$('myExtClose').addEventListener('click', function () { myExtDialog.close(); });
 
 	// ----- DuckDB extensions -----
 
@@ -2257,17 +2443,8 @@
 			if (x.description) name.appendChild(el('span', { class: 'desc', text: x.description }));
 			tr.appendChild(name);
 			tr.appendChild(el('td', { class: 'e-version', text: x.version || '—' }));
-			var loadedCell = el('td', { class: 'e-loaded' });
-			if (x.loaded) {
-				loadedCell.textContent = 'Loaded';
-			} else if (x.installed && !busy) {
-				// admins load in the metadata database; users load in their own with LOAD_EXTENSIONS
-				var loadBtn = el('button', { type: 'button', class: 'btn small', text: 'Load', title: 'Load ' + x.name + ' in the metadata database until the server restarts' });
-				loadBtn.addEventListener('click', function () { loadExtension(x); });
-				loadedCell.appendChild(loadBtn);
-			} else {
-				loadedCell.textContent = '—';
-			}
+			// loading is done in Options › Load Extensions (#41); this page only shows it
+			var loadedCell = el('td', { class: 'e-loaded', text: x.loaded ? 'Loaded' : '—' });
 			tr.appendChild(loadedCell);
 			var path = el('td', { class: 'e-path', text: x.installPath || (x.builtIn ? '(in DuckDB)' : '—') });
 			if (x.installPath) path.title = x.installPath;
@@ -2275,25 +2452,6 @@
 			tbody.appendChild(tr);
 		});
 		box.appendChild(el('table', { class: 'grid queries extensions' }, [el('thead', {}, [head]), tbody]));
-	}
-
-	function loadExtension(x) {
-		showFormError('extensionsError', '');
-		showNotice('extensionsNotice', '');
-		extensionsBusy[x.name] = true;
-		renderExtensions();
-		var epoch = state.epoch;
-		api('/management/extensions/' + encodeURIComponent(x.name) + '/load', { method: 'POST' }).then(function (updated) {
-			if (epoch !== state.epoch) return;
-			extensionsList = extensionsList.map(function (e) { return e.name === x.name ? updated : e; });
-			showNotice('extensionsNotice', x.name + ' is loaded in the metadata database until the server restarts. Users load it in their own database from their Extensions menu (privilege LOAD_EXTENSIONS).');
-		}, function (e) {
-			if (epoch !== state.epoch) return;
-			showFormError('extensionsError', adminError(e));
-		}).then(function () {
-			delete extensionsBusy[x.name];
-			if (epoch === state.epoch) renderExtensions();
-		});
 	}
 
 	function toggleExtension(x, install) {
@@ -2318,7 +2476,7 @@
 	}
 
 	$('adminExtensions').addEventListener('click', function () {
-		closeAdminMenu();
+		closeMenus();
 		if (openTab('extensions')) { $('extensionsFilter').focus(); return; }
 		showFormError('extensionsError', '');
 		showNotice('extensionsNotice', '');
@@ -2398,7 +2556,7 @@
 	}
 
 	$('adminSettings').addEventListener('click', function () {
-		closeAdminMenu();
+		closeMenus();
 		if (openTab('settings')) {   // already open: keep unsaved values
 			var first = $('setFields').querySelector('input');
 			if (first) first.focus();
@@ -2446,7 +2604,7 @@
 		});
 	});
 
-	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog, myExtDialog].forEach(function (d) {
+	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 
