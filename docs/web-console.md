@@ -16,9 +16,10 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
 - **Kill a query.** While a query runs, **Kill** appears next to **Run** and stops it. The result panel then
   says *Cancelled*. In a script, the statements that ran before the killed one are not undone, and the ones
   after it do not run.
-- **See the running queries.** **Options › Running queries** opens a list of the queries that have not finished yet,
+- **See the running queries.** **Options › Running queries** opens a tab with the queries that have not finished yet,
   with who started them, from where (the console or Arrow Flight, which includes Python, JDBC and DBeaver),
-  when, for how long and their SQL. It refreshes every 2 seconds and has a **Kill** button on each row.
+  when, for how long and their SQL. It refreshes every 2 seconds while the tab is in front and has a **Kill** button
+  on each row.
   A normal user sees only their own queries; an **admin sees and can kill the queries of every user**.
 - **Open more query tabs.** **Options › Shell** opens a new query tab (*Shell 2*, *Shell 3*, …) next to **Shell 1**,
   with its own editor and result: see [Options](#options).
@@ -195,8 +196,10 @@ cancels the query running in it. **History** and the **Row limit** are shared by
 **Shell 1**'s SQL is kept after reloading the page. Signing out closes every Shell tab but **Shell 1**, and numbering
 starts again at *Shell 2*.
 
-**Running queries** opens the list of the queries that have not finished yet (see
-[What you can do](#what-you-can-do)), refreshed every 2 seconds, with a **Kill** button on each row.
+**Running queries** opens a tab, next to the Shell tabs, with the queries that have not finished yet (see
+[What you can do](#what-you-can-do)) and a **Kill** button on each row. There is one such tab at most: choosing
+**Running queries** again brings it to the front. The list refreshes every 2 seconds while the tab is in front, right
+away when you come back to it, and stops refreshing when another tab is shown or the tab is closed.
 
 **Load Extensions** lists the DuckDB extensions an admin installed, with a **Load** checkbox:
 

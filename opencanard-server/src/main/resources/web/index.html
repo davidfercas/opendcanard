@@ -130,6 +130,10 @@
 					<button id="tabLoadExt" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="loadExtPage" tabindex="-1"><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
 					<button class="tab-close" type="button" data-close="loadext" title="Close Load Extensions" aria-label="Close Load Extensions">&times;</button>
 				</div>
+				<div class="tab" data-tab="queries" role="presentation" hidden>
+					<button id="tabQueries" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="queriesPage" tabindex="-1"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
+					<button class="tab-close" type="button" data-close="queries" title="Close Running queries" aria-label="Close Running queries">&times;</button>
+				</div>
 			</div>
 
 			<div class="pane query-pane" id="queryPane" role="tabpanel" aria-labelledby="tabQuery">
@@ -283,6 +287,21 @@
 					<div id="myExtList" class="queries-list" aria-live="polite"></div>
 				</div>
 			</section>
+
+			<!-- Options: Running queries (tab, #42). Refreshed every 2 seconds while the tab is in front -->
+			<section id="queriesPage" class="pane admin-page" role="tabpanel" aria-labelledby="tabQueries" hidden>
+				<div class="page-body">
+					<div class="dialog-head">
+						<h2 id="queriesTitle">Running queries</h2>
+						<span id="queriesScope" class="dialog-sub"></span>
+						<span class="bar-spacer"></span>
+						<button id="queriesRefresh" class="icon-btn" type="button" title="Refresh now" aria-label="Refresh now"><svg class="ico"><use href="#i-refresh"/></svg></button>
+					</div>
+					<p class="dialog-note">Updates every 2 seconds while this tab is in front. <b>Kill</b> stops a query; admins see the queries of every user.</p>
+					<p id="queriesError" class="form-error" role="alert" hidden></p>
+					<div id="queriesList" class="queries-list" aria-live="polite"></div>
+				</div>
+			</section>
 		</main>
 	</div>
 </div>
@@ -424,25 +443,6 @@
 			<button type="submit" class="btn danger" id="removeConfirm">Remove storage</button>
 		</div>
 	</form>
-</dialog>
-
-<!-- Running queries -->
-<dialog id="queriesDialog" class="dialog wide" aria-labelledby="queriesTitle">
-	<div class="dialog-body">
-		<div class="dialog-head">
-			<h2 id="queriesTitle">Running queries</h2>
-			<span id="queriesScope" class="dialog-sub"></span>
-			<span class="bar-spacer"></span>
-			<button id="queriesRefresh" class="icon-btn" type="button" title="Refresh now" aria-label="Refresh now"><svg class="ico"><use href="#i-refresh"/></svg></button>
-		</div>
-		<p id="queriesError" class="form-error" role="alert" hidden></p>
-		<div id="queriesList" class="queries-list" aria-live="polite"></div>
-		<div class="dialog-actions">
-			<span class="dialog-note">Updates every 2 seconds.</span>
-			<span class="bar-spacer"></span>
-			<button type="button" class="btn" id="queriesClose">Close</button>
-		</div>
-	</div>
 </dialog>
 
 <!-- Delete user -->
