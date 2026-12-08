@@ -9,6 +9,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBConnection;
 
+import io.opencanard.console.TableHistory;
 import io.opencanard.sources.SourceService;
 import io.opencanard.storage.StorageConfig;
 import io.opencanard.storage.StorageSecrets;
@@ -54,6 +55,7 @@ public class UserConnections {
 	private final PrivilegeRepository privileges = new PrivilegeRepository();
 	private final UserExtensions extensions;
 	private final SourceService sources;
+	private final TableHistory tableHistory;
 
 	public UserConnections(Connection metadatadb, UserDatabases userDatabases, StorageService storages)
 			throws SQLException {
@@ -62,6 +64,33 @@ public class UserConnections {
 		this.storages = storages;
 		this.extensions = new UserExtensions(metadatadb, userDatabases);
 		this.sources = new SourceService(metadatadb, storages, userDatabases.sandbox());
+		this.tableHistory = new TableHistory(() -> ((DuckDBConnection) metadatadb).duplicate());
+	}
+
+	/** Who created and last changed each table, as recorded by OpenCanard (#43). */
+	public TableHistory tableHistory() {
+		return tableHistory;
+	}
+
+	/** The key of the database a login works on in {@link TableHistory}: the admins share the metadata database. */
+	public String historyOwner(String login) {
+		return TableHistory.ownerOf(login, isAdmin(login));
+	}
+
+	/**
+	 * Records the tables and views that {@code sql} (one statement or a script) created, changed, renamed or dropped,
+	 * after it ran successfully on {@code conn}, a connection of {@code login}. Queries cost nothing; a failure to
+	 * record is only logged.
+	 */
+	public void recordTableChanges(Connection conn, String login, String sql) {
+		try {
+			if (login == null || !TableHistory.touchesTables(sql)) {
+				return;
+			}
+			tableHistory.record(conn, historyOwner(login), login, sql);
+		} catch (RuntimeException e) {
+			logger.warn("Cannot record the table changes of '{}': {}", login, e.getMessage());
+		}
 	}
 
 	/** The extensions users with {@link Privileges#LOAD_EXTENSIONS} chose to load. */

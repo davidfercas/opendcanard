@@ -63,6 +63,20 @@ public final class QueryRunner {
 	 */
 	public static Map<String, Object> run(Connection conn, String script, int maxRows, RunningQueries.Query query)
 			throws SQLException {
+		return run(conn, script, maxRows, query, null);
+	}
+
+	/** Told about each statement of a script once it has run successfully. */
+	public interface StatementListener {
+		void ran(String statement);
+	}
+
+	/**
+	 * Same as {@link #run(Connection, String, int, RunningQueries.Query)}; {@code listener} (may be null) hears of each
+	 * statement that ran successfully, also when a later one fails.
+	 */
+	public static Map<String, Object> run(Connection conn, String script, int maxRows, RunningQueries.Query query,
+			StatementListener listener) throws SQLException {
 		List<String> statements = SqlSplitter.split(script);
 		if (statements.isEmpty()) {
 			throw new IllegalArgumentException("There is no SQL to run");
@@ -74,6 +88,9 @@ public final class QueryRunner {
 			boolean last = i == statements.size() - 1;
 			try {
 				Map<String, Object> one = runOne(conn, statements.get(i), last ? maxRows : 1, query);
+				if (listener != null) {
+					listener.ran(statements.get(i));
+				}
 				if (last) {
 					result = one;
 				}

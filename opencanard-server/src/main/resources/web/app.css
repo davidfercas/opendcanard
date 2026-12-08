@@ -117,6 +117,8 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 .row { display: flex; align-items: center; position: relative; }
 .row .open-btn { position: absolute; right: 4px; opacity: 0; width: 24px; height: 24px; display: inline-grid; place-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; color: var(--teal); }
 .row:hover .open-btn, .row:focus-within .open-btn { opacity: 1; }
+.row .open-btn.details-btn { right: 32px; color: var(--muted); }
+.row .open-btn.details-btn:hover { color: var(--teal); }
 .row:hover .node .sub, .row:focus-within .node .sub { visibility: hidden; }
 
 /* Storage panel */
@@ -391,3 +393,21 @@ table.grid.queries { width: 100%; table-layout: fixed; }
 .settings-body .dialog-actions { justify-content: flex-start; }
 .page-foot { margin-top: 10px !important; }
 .settings-body #setFields { margin-top: 16px; }
+
+/* ---------- table details tab (#43) ---------- */
+.table-page .dialog-head .btn.small .ico { width: 11px; height: 11px; color: var(--teal); }
+.table-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 4px 0 20px; font-size: 13.5px; }
+.table-facts dt { color: var(--muted); }
+.table-facts dd { margin: 0; overflow-wrap: anywhere; }
+.table-page .muted { color: var(--muted); }
+.table-page .mono { font-family: var(--mono); font-size: 12.5px; }
+.table-page .pre-wrap { white-space: pre-wrap; }
+.details-h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+.grid.table-columns th.w-pos { width: 48px; }
+.grid.table-columns th.w-name { width: 28%; }
+.grid.table-columns th.w-type { width: 22%; }
+.grid.table-columns td.c-name, .grid.table-columns td.c-type { font-family: var(--mono); font-size: 12.5px; }
+.grid.table-columns td.c-name .ico { width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
+.grid.table-columns td.c-name .pk { color: #c99a06; }
+.grid.table-columns td.c-pos { color: var(--muted); font-variant-numeric: tabular-nums; }
+.grid.table-columns td.c-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
