@@ -3,7 +3,7 @@
 All notable changes to OpenCanard are listed here. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0.0, a minor version may break compatibility.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-09
 
 First release.
 
@@ -38,9 +38,9 @@ First release.
   dates, and its columns with type and description (`COMMENT ON COLUMN`). DuckDB keeps no creator nor dates, so
   OpenCanard records them in `opencanard_table_history` for the statements run through the console, Arrow Flight and
   Arrow Flight SQL; tables created or changed before, or outside OpenCanard, show *Not recorded*.
+- **Running queries** opens as a tab next to the Shell tabs instead of a popup, refreshed while it is in front (#42).
 
 ### Clients and deployment
-- **Running queries** opens as a tab next to the Shell tabs instead of a popup, refreshed while it is in front (#42).
 - JDBC driver (`opencanard-jdbc-driver-0.1.0-all.jar`) with TLS options, and a DBeaver plugin.
 - Server distribution zip with start scripts, a Docker image, and a systemd install script for Red Hat family
   distributions.
