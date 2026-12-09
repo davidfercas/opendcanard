@@ -142,6 +142,72 @@ public final class CatalogReader {
 		return columns;
 	}
 
+	/**
+	 * Everything the console shows in the details tab of a table or view (#43), or null when there is none:
+	 * <pre>
+	 * { "catalog": "db", "schema": "main", "name": "t", "type": "TABLE" | "VIEW",
+	 *   "comment": "...",                       // COMMENT ON TABLE / VIEW, null when none
+	 *   "columns": [ { "name": "id", "type": "INTEGER", "nullable": false, "default": null,
+	 *                  "primaryKey": true, "comment": "..." } ] }
+	 * </pre>
+	 * Names are matched as DuckDB does, without regard to case.
+	 */
+	public static Map<String, Object> details(Connection conn, String catalog, String schema, String table)
+			throws SQLException {
+		Map<String, Object> out = null;
+		try (PreparedStatement ps = conn.prepareStatement("SELECT database_name, schema_name, name, type, comment FROM ("
+				+ "SELECT database_name, schema_name, table_name AS name, 'TABLE' AS type, comment FROM duckdb_tables() "
+				+ "UNION ALL SELECT database_name, schema_name, view_name, 'VIEW', comment FROM duckdb_views()) "
+				+ "WHERE lower(database_name) = lower(?) AND lower(schema_name) = lower(?) AND lower(name) = lower(?) "
+				+ "ORDER BY name = ? DESC LIMIT 1")) {
+			ps.setString(1, catalog);
+			ps.setString(2, schema);
+			ps.setString(3, table);
+			ps.setString(4, table);
+			try (ResultSet rs = ps.executeQuery()) {
+				if (rs.next()) {
+					out = new LinkedHashMap<>();
+					out.put("catalog", rs.getString(1));
+					out.put("schema", rs.getString(2));
+					out.put("name", rs.getString(3));
+					out.put("type", rs.getString(4));
+					out.put("comment", blankToNull(rs.getString(5)));
+				}
+			}
+		}
+		if (out == null) {
+			return null;
+		}
+		String cat = (String) out.get("catalog");
+		String sch = (String) out.get("schema");
+		String name = (String) out.get("name");
+
+		Map<String, String> comments = new java.util.HashMap<>();
+		try (PreparedStatement ps = conn.prepareStatement("SELECT column_name, comment FROM duckdb_columns() "
+				+ "WHERE database_name = ? AND schema_name = ? AND table_name = ?")) {
+			ps.setString(1, cat);
+			ps.setString(2, sch);
+			ps.setString(3, name);
+			try (ResultSet rs = ps.executeQuery()) {
+				while (rs.next()) {
+					comments.put(rs.getString(1), blankToNull(rs.getString(2)));
+				}
+			}
+		} catch (SQLException ignored) {
+			// no column comments: the columns are still shown
+		}
+		List<Map<String, Object>> columns = columns(conn, cat, sch, name);
+		for (Map<String, Object> column : columns) {
+			column.put("comment", comments.get(column.get("name")));
+		}
+		out.put("columns", columns);
+		return out;
+	}
+
+	private static String blankToNull(String text) {
+		return text == null || text.isBlank() ? null : text;
+	}
+
 	private static Map<String, Object> schemaNode(Map<String, Map<String, Map<String, Object>>> tree, String database,
 			String schema) {
 		return tree.computeIfAbsent(database, k -> new TreeMap<>()).computeIfAbsent(schema, k -> {

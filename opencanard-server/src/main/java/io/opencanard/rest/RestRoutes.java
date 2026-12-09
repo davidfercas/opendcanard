@@ -82,6 +82,7 @@ public class RestRoutes {
 		routes.delete("/api/extensions/{name}", userExtensions::disable);
 		routes.get("/api/catalog", console::catalog);
 		routes.get("/api/columns", console::columns);
+		routes.get("/api/table", console::table);
 		routes.post("/api/query", console::query);
 		routes.get("/api/queries", console::runningQueries);
 		routes.post("/api/queries/{id}/cancel", console::cancelQuery);

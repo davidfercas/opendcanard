@@ -33,6 +33,11 @@ First release.
   query; **Load Extensions** (admins included, in the metadata database) replaces the Extensions button and the Load
   button of Administration › Install Extensions. The first query tab is now **Shell 1**, like the others, and **Running
   queries** moved from the editor toolbar to the **Options** menu.
+- Table details (#43): a magnifier next to the play button of each table and view (structure tree and External
+  Sources) opens a tab with its schema, type, description (`COMMENT ON TABLE`), creator, creation and last change
+  dates, and its columns with type and description (`COMMENT ON COLUMN`). DuckDB keeps no creator nor dates, so
+  OpenCanard records them in `opencanard_table_history` for the statements run through the console, Arrow Flight and
+  Arrow Flight SQL; tables created or changed before, or outside OpenCanard, show *Not recorded*.
 
 ### Clients and deployment
 - **Running queries** opens as a tab next to the Shell tabs instead of a popup, refreshed while it is in front (#42).

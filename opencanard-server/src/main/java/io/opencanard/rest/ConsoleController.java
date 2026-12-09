@@ -133,6 +133,47 @@ public class ConsoleController {
 		withConnection(ctx, conn -> ctx.json(CatalogReader.columns(conn, catalog, schema, table)));
 	}
 
+	@OpenApi(path = "/api/table", methods = HttpMethod.GET, summary = "Details of a table or view",
+			description = "Catalog, schema, type, description (COMMENT ON TABLE / VIEW) and columns with their type and "
+					+ "description (COMMENT ON COLUMN), plus who created the table and who changed it last, and when. "
+					+ "DuckDB keeps no creator nor dates: OpenCanard records them for the statements run through the "
+					+ "console, Arrow Flight and Arrow Flight SQL, so they are null for tables created or changed "
+					+ "before that, or elsewhere.",
+			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Console" },
+			queryParams = { @OpenApiParam(name = "catalog", required = true),
+					@OpenApiParam(name = "schema", required = true), @OpenApiParam(name = "table", required = true) },
+			responses = { @OpenApiResponse(status = "200", content = @OpenApiContent(from = Map.class)),
+					@OpenApiResponse(status = "400", description = "A parameter is missing"),
+					@OpenApiResponse(status = "401", description = "Missing or invalid credentials"),
+					@OpenApiResponse(status = "404", description = "No such table or view") })
+	public void table(Context ctx) {
+		String catalog = ctx.queryParam("catalog");
+		String schema = ctx.queryParam("schema");
+		String table = ctx.queryParam("table");
+		if (catalog == null || schema == null || table == null) {
+			error(ctx, 400, "catalog, schema and table are required");
+			return;
+		}
+		String login = login(ctx);
+		withConnection(ctx, conn -> {
+			Map<String, Object> details = CatalogReader.details(conn, catalog, schema, table);
+			if (details == null) {
+				error(ctx, 404, "There is no table or view " + catalog + "." + schema + "." + table);
+				return;
+			}
+			Map<String, Object> history;
+			try {
+				history = userConnections.tableHistory().get(userConnections.historyOwner(login),
+						(String) details.get("catalog"), (String) details.get("schema"), (String) details.get("name"));
+			} catch (SQLException e) {
+				logger.warn("Cannot read the history of {}.{}.{}: {}", catalog, schema, table, e.getMessage());
+				history = Map.of();
+			}
+			details.putAll(history);
+			ctx.json(details);
+		});
+	}
+
 	@OpenApi(path = "/api/query", methods = HttpMethod.POST, summary = "Run SQL",
 			description = "Runs one or more statements separated by ';' and returns the result of the last one.",
 			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Console" },
@@ -160,7 +201,9 @@ public class ConsoleController {
 			RunningQueries.Query running = runningQueries.start(login, RunningQueries.Source.CONSOLE, request.sql,
 					request.queryId);
 			try {
-				ctx.json(QueryRunner.run(conn, request.sql, maxRows, running));
+				// each statement that worked is recorded at once: creator and last change of the tables (#43)
+				ctx.json(QueryRunner.run(conn, request.sql, maxRows, running,
+						statement -> userConnections.recordTableChanges(conn, login, statement)));
 			} finally {
 				runningQueries.finish(running);
 			}

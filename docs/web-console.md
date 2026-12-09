@@ -30,6 +30,9 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
   browser's `localStorage` per user name, and **Clear** empties it.
 - **Open a table.** Double-click it, or use the play button that appears on the row, to run
   `SELECT * FROM schema.table LIMIT 100`.
+- **See the details of a table.** The magnifier next to the play button opens a tab with the table or view: its
+  catalog and schema, type, description, creator, creation date, last change (when and by whom) and its columns with
+  their type and description. See [Table details](#table-details).
 - **Read the results.** Column types are shown under the names, `NULL` is distinct from empty text,
   numbers are right-aligned. Copy or download the result as CSV.
 - **Change the structure.** After `CREATE`, `DROP`, `ALTER` or any multi-statement script the tree reloads.
@@ -71,7 +74,8 @@ Removing a storage deletes its saved keys only, never the files in the bucket.
 A MySQL, PostgreSQL, SQLite or Delta source is attached to your database under its **name**, which becomes a
 catalog in SQL. It is browsed in the External Sources panel, not in the structure tree above it: open a source to see
 its schemas (shown only when there are several), then its tables and views, then the columns of a table. Double-click
-a table, or use its play button, to run `SELECT * … LIMIT 100`; the reload button next to the source reads its
+a table, or use its play button, to run `SELECT * … LIMIT 100`, or its magnifier to see its
+[details](#table-details); the reload button next to the source reads its
 structure again. The structure is read only when you open the source, so a slow remote database never delays the
 structure tree.
 
@@ -274,6 +278,34 @@ Users without the admin role never see the menu, and the server refuses its call
 - The session is a JWT valid for one hour by default (`jwt.expiry.minutes`), kept in the tab's `sessionStorage`. After it expires the
   console asks you to sign in again.
 
+## Table details
+
+The magnifier of a table or view (in the structure tree and in External Sources) opens a tab named after it, next to
+the Shell tabs. Choosing the magnifier of the same table again brings its tab to the front and reloads it; the reload
+button of the tab does the same, and **Select rows** runs `SELECT * … LIMIT 100` in the Shell tab used last. The tab
+shows:
+
+| Field | Where it comes from |
+|-------|---------------------|
+| Schema | catalog and schema of the table, as in `catalog.schema` |
+| Creator, Created | who ran the `CREATE TABLE` / `CREATE VIEW`, and when |
+| Last modified | when the table was last created, changed or filled, and by whom |
+| Description | `COMMENT ON TABLE t IS '...'` (or `COMMENT ON VIEW`) |
+| Columns | name (a key marks the primary key), type (with `NOT NULL`; hover for the default) and description from `COMMENT ON COLUMN t.c IS '...'` |
+
+DuckDB keeps no creator nor dates for its tables, so OpenCanard records them itself, in the table
+`opencanard_table_history` of the metadata database, when a statement runs successfully through the console, Arrow
+Flight or Arrow Flight SQL:
+
+- `CREATE [OR REPLACE] TABLE|VIEW` sets the creator and both dates (`CREATE ... IF NOT EXISTS` keeps an existing
+  creator); temporary tables are not recorded;
+- `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `TRUNCATE`, `COPY ... FROM`, `ALTER` and `COMMENT ON` update the last change;
+- `ALTER ... RENAME TO` keeps the creator under the new name, and `DROP` forgets the table.
+
+Tables created before this was added, or changed in another way (a client opening the DuckDB file directly, the remote
+database of an external source, a `WITH ... INSERT`), show *Not recorded* or an older last change. A statement in a
+transaction that is rolled back afterwards is still recorded. Deleting a user forgets the history of its tables.
+
 ## API behind the console
 
 All calls need `Authorization: Bearer <token>` (or Basic credentials) and appear in Swagger under **Console**.
@@ -283,6 +315,7 @@ All calls need `Authorization: Bearer <token>` (or Basic credentials) and appear
 | `GET /api/session` | login, whether it is an admin, which database, `historySize` |
 | `GET /api/catalog` | databases, schemas, tables, views, indexes |
 | `GET /api/columns?catalog=&schema=&table=` | columns of a table or view |
+| `GET /api/table?catalog=&schema=&table=` | details of a table or view: `{"catalog", "schema", "name", "type": "TABLE" \| "VIEW", "comment", "columns": [{"name", "type", "nullable", "default", "primaryKey", "comment"}], "createdBy", "createdAt", "modifiedBy", "modifiedAt"}`; the dates are ISO-8601 instants, and the creator and dates are `null` when not recorded. 404 when there is no such table |
 | `POST /api/query` | body `{"sql": "...", "maxRows": 1000, "queryId": "..."}`; `queryId` is optional (8 to 64 letters, digits or dashes) and lets the browser kill the query before the answer arrives |
 | `GET /api/queries` | running queries: `{"allUsers": false, "queries": [{"id", "user", "source", "sql", "startedAt", "elapsedMs", "state"}]}`; `state` is `running` or `cancelling`. Admins get every user's queries |
 | `POST /api/queries/{id}/cancel` | kill a query: 202 when sent, 404 when it is not running any more or belongs to another user (admins can kill any) |

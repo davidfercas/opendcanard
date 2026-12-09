@@ -322,9 +322,19 @@
 		btn.addEventListener('click', function () { onNodeClick(o); });
 		if (o.onOpen) btn.addEventListener('dblclick', o.onOpen);
 		if (!o.onOpen) return btn;
+		var actions = [btn];
+		if (o.onDetails) actions.push(detailsButton(o.name, o.onDetails));
 		var open = el('button', { type: 'button', class: 'open-btn', title: 'Select rows from ' + o.name, 'aria-label': 'Select rows from ' + o.name }, [icon('i-play')]);
 		open.addEventListener('click', o.onOpen);
-		return el('div', { class: 'row' }, [btn, open]);
+		actions.push(open);
+		return el('div', { class: 'row' }, actions);
+	}
+
+	/** Magnifier of a table or view: opens its details in a tab (#43). */
+	function detailsButton(name, onClick) {
+		var b = el('button', { type: 'button', class: 'open-btn details-btn', title: 'Details of ' + name, 'aria-label': 'Details of ' + name }, [icon('i-search')]);
+		b.addEventListener('click', function (event) { event.stopPropagation(); onClick(); });
+		return b;
 	}
 
 	function tableItem(db, schema, table, iconId, multiDb) {
@@ -347,7 +357,8 @@
 		}
 		var row = node({ depth: 3, key: tk, expandable: true, open: open, icon: iconId, name: table.name,
 			cls: 'leaf-type', table: { db: db, schema: schema, name: table.name },
-			onOpen: function (event) { event.stopPropagation(); openTable(db, schema, table.name, multiDb); } });
+			onOpen: function (event) { event.stopPropagation(); openTable(db, schema, table.name, multiDb); },
+			onDetails: function () { openTableDetails(db, schema, table.name, iconId, multiDb); } });
 		var li = el('li', { role: 'none' }, [row]);
 		if (children.length) {
 			var ul = el('ul', { role: 'group' });
@@ -628,7 +639,8 @@
 				tBtn.addEventListener('dblclick', run);
 				var play = el('button', { type: 'button', class: 'open-btn', title: 'Select rows from ' + t.name, 'aria-label': 'Select rows from ' + t.name }, [icon('i-play')]);
 				play.addEventListener('click', run);
-				into.push(el('div', { class: 'row' }, [tBtn, play]));
+				var details = detailsButton(t.name, function () { openTableDetails(s.name, sc.name, t.name, t.type === 'VIEW' ? 'i-view' : 'i-table', true); });
+				into.push(el('div', { class: 'row' }, [tBtn, details, play]));
 				if (tOpen) columnRows(s, sc.name, t.name, depth + 1, into);
 			});
 		});
@@ -1689,7 +1701,9 @@
 	function closeTab(name, focus) {
 		if (name === 'query' || !isTabOpen(name)) return;
 		if (activeTab === name) selectTab('query');
-		if (tabs[name].session) removeShell(name, true); else tabs[name].box.hidden = true;
+		if (tabs[name].session) removeShell(name, true);
+		else if (tabs[name].details) removeDetails(name);
+		else tabs[name].box.hidden = true;
 		if (focus) tabs[activeTab].button.focus();
 	}
 
@@ -1698,7 +1712,9 @@
 		selectTab('query');
 		Object.keys(tabs).forEach(function (n) {
 			if (n === 'query') return;
-			if (tabs[n].session) removeShell(n, false); else tabs[n].box.hidden = true;
+			if (tabs[n].session) removeShell(n, false);
+			else if (tabs[n].details) removeDetails(n);
+			else tabs[n].box.hidden = true;
 		});
 		shellCount = 1;
 		var s = mainSession;
@@ -1752,6 +1768,145 @@
 		closeMenus();
 		newShell();
 	});
+
+	// ---------- table details tabs (#43) ----------
+
+	var detailTabs = {};   // key(catalog, schema, table) in lower case -> tab name
+	var detailCount = 0;
+
+	/**
+	 * Magnifier of a table or view in the left panel: a tab with its catalog and schema, type, description, who
+	 * created and last changed it, and its columns. One tab per table: choosing it again brings it to the front.
+	 */
+	function openTableDetails(db, schema, table, iconId, multiDb) {
+		var k = key(db.toLowerCase(), schema.toLowerCase(), table.toLowerCase());
+		var existing = detailTabs[k];
+		if (existing && tabs[existing]) {
+			openTab(existing);
+			loadTableDetails(existing);
+			return;
+		}
+		detailCount++;
+		var name = 'table-' + detailCount;
+		var btn = el('button', { id: 'tab-' + name, class: 'tab-btn', type: 'button', role: 'tab', 'aria-selected': 'false',
+			'aria-controls': 'pane-' + name, tabindex: '-1', title: db + '.' + schema + '.' + table }, [icon(iconId || 'i-table'), document.createTextNode(table)]);
+		var close = el('button', { class: 'tab-close', type: 'button', 'data-close': name, title: 'Close ' + table,
+			'aria-label': 'Close ' + table, text: '×' });
+		var box = el('div', { class: 'tab', 'data-tab': name, role: 'presentation' }, [btn, close]);
+		box.hidden = true;
+		var pane = el('section', { id: 'pane-' + name, class: 'pane admin-page table-page', role: 'tabpanel', 'aria-labelledby': 'tab-' + name });
+		pane.hidden = true;
+		$('main').appendChild(pane);
+		$('tabBar').appendChild(box);
+		registerTab(name, box, pane);
+		tabs[name].details = { db: db, schema: schema, table: table, key: k, multiDb: !!multiDb, info: null };
+		detailTabs[k] = name;
+		renderTableDetails(name, null, null);
+		openTab(name);
+		loadTableDetails(name);
+	}
+
+	function removeDetails(name) {
+		var t = tabs[name];
+		t.box.remove();
+		t.pane.remove();
+		if (detailTabs[t.details.key] === name) delete detailTabs[t.details.key];
+		delete tabs[name];
+	}
+
+	function loadTableDetails(name) {
+		var t = tabs[name];
+		if (!t) return;
+		var d = t.details;
+		var epoch = state.epoch;
+		var refresh = t.pane.querySelector('.details-refresh');
+		if (refresh) refresh.classList.add('busy');
+		api('/api/table?catalog=' + encodeURIComponent(d.db) + '&schema=' + encodeURIComponent(d.schema) + '&table=' + encodeURIComponent(d.table))
+			.then(function (info) {
+				if (epoch !== state.epoch || tabs[name] !== t) return;   // signed out or closed meanwhile
+				d.info = info;
+				renderTableDetails(name, info, null);
+			}, function (e) {
+				if (epoch !== state.epoch || tabs[name] !== t) return;
+				renderTableDetails(name, d.info, e.status === 404 ? 'This ' + (d.info && d.info.type === 'VIEW' ? 'view' : 'table') + ' does not exist any more.' : e.message);
+			});
+	}
+
+	function formatInstant(iso) {
+		if (!iso) return '';
+		var d = new Date(iso);
+		return isNaN(d) ? iso : d.toLocaleString([], { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+	}
+
+	function notRecorded() {
+		return el('span', { class: 'muted', text: 'Not recorded', title: 'OpenCanard records this for tables created or changed through it; DuckDB itself does not keep it.' });
+	}
+
+	function renderTableDetails(name, info, error) {
+		var t = tabs[name];
+		var d = t.details;
+		var pane = t.pane;
+		pane.textContent = '';
+		var isView = info ? info.type === 'VIEW' : false;
+		var title = info ? info.name : d.table;
+
+		var refresh = el('button', { class: 'icon-btn details-refresh', type: 'button', title: 'Reload details', 'aria-label': 'Reload details' }, [icon('i-refresh')]);
+		refresh.addEventListener('click', function () { loadTableDetails(name); });
+		var select = el('button', { class: 'btn small', type: 'button', title: 'Select rows from ' + title }, [icon('i-play'), document.createTextNode('Select rows')]);
+		select.addEventListener('click', function () {
+			// runs in the Shell tab used last, as the play button of the tree does
+			openTable(info ? info.catalog : d.db, info ? info.schema : d.schema, title, d.multiDb);
+		});
+		var head = el('div', { class: 'dialog-head' }, [
+			el('h2', { text: title }),
+			el('span', { class: 'dialog-sub', text: info ? (isView ? 'View' : 'Table') : '' }),
+			el('span', { class: 'bar-spacer' }),
+			select,
+			refresh
+		]);
+		var body = el('div', { class: 'page-body' }, [head]);
+		if (error) body.appendChild(el('p', { class: 'form-error', role: 'alert', text: error }));
+		pane.appendChild(body);
+
+		if (!info) {
+			if (!error) body.appendChild(el('div', { class: 'queries-empty', text: 'Loading…' }));
+			return;
+		}
+
+		function fact(label, value) {
+			return [el('dt', { text: label }), el('dd', {}, [typeof value === 'string' ? document.createTextNode(value) : value])];
+		}
+		var created = info.createdAt ? el('span', { text: formatInstant(info.createdAt), title: info.createdAt }) : notRecorded();
+		var modified = info.modifiedAt
+			? el('span', { title: info.modifiedAt }, [document.createTextNode(formatInstant(info.modifiedAt)), el('span', { class: 'muted', text: info.modifiedBy ? ' by ' + info.modifiedBy : '' })])
+			: notRecorded();
+		var facts = el('dl', { class: 'table-facts' });
+		[].concat(
+			fact('Schema', el('span', { class: 'mono', text: info.catalog + '.' + info.schema })),
+			fact('Creator', info.createdBy ? el('span', { text: info.createdBy }) : notRecorded()),
+			fact('Created', created),
+			fact('Last modified', modified),
+			fact('Description', info.comment ? el('span', { class: 'pre-wrap', text: info.comment }) : el('span', { class: 'muted', text: 'No description. Add one with COMMENT ON ' + (isView ? 'VIEW' : 'TABLE') + '.' }))
+		).forEach(function (n) { facts.appendChild(n); });
+		body.appendChild(facts);
+
+		body.appendChild(el('h3', { class: 'details-h3', text: 'Columns' }, [el('span', { class: 'dialog-sub', text: '  ' + plural(info.columns.length, 'column') })]));
+		var tbody = el('tbody');
+		info.columns.forEach(function (c, i) {
+			var nameCell = el('td', { class: 'c-name' }, [c.primaryKey ? icon('i-key', 'pk') : null, document.createTextNode(c.name)]);
+			if (c.primaryKey) nameCell.title = 'Primary key';
+			var type = el('td', { class: 'c-type', text: c.type + (c.nullable ? '' : ' NOT NULL') });
+			if (c.default) type.title = 'DEFAULT ' + c.default;
+			var desc = el('td', { class: 'c-desc' + (c.comment ? '' : ' muted'), text: c.comment || '—' });
+			tbody.appendChild(el('tr', {}, [el('td', { class: 'c-pos num', text: String(i + 1) }), nameCell, type, desc]));
+		});
+		var headRow = el('tr', {}, [el('th', { class: 'w-pos num', text: '#' }), el('th', { class: 'w-name', text: 'Name' }), el('th', { class: 'w-type', text: 'Type' }), el('th', { text: 'Description' })]);
+		body.appendChild(el('div', { class: 'queries-list' }, [
+			info.columns.length
+				? el('table', { class: 'grid queries table-columns' }, [el('thead', {}, [headRow]), tbody])
+				: el('div', { class: 'queries-empty', text: 'No columns.' })
+		]));
+	}
 
 	function showNotice(id, message) {
 		var box = $(id);

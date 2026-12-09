@@ -248,6 +248,7 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 					try {
 						boolean first = stmt.execute(sql);
 						count = DuckDBArrowUtil.updateCount(stmt, first);
+						userConnections.recordTableChanges(conn, login, sql);
 					} finally {
 						query.detach(stmt);
 						runningQueries.finish(query); // before the connection closes
@@ -284,6 +285,8 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 			query.attach(stmt);
 			boolean first = stmt.execute(sql);
 			if (DuckDBArrowUtil.isUpdate(first, sql)) {
+				// only here: running more SQL on the connection would spoil rows still to be streamed
+				userConnections.recordTableChanges(conn, login, sql);
 				long count = DuckDBArrowUtil.updateCount(stmt, first);
 				logger.debug("[flight-sql] '{}' ran a statement without rows ({} changed)", login, count);
 				return new FlightInfo(EMPTY_SCHEMA, descriptor, Collections.emptyList(), -1, count);
@@ -394,10 +397,13 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 				if (p.pendingBatch) {
 					// parameter rows for a statement without rows: one batch
 					p.pendingBatch = false;
-					return new FlightInfo(EMPTY_SCHEMA, descriptor, Collections.emptyList(), -1, sum(p.ps.executeLargeBatch()));
+					long changed = sum(p.ps.executeLargeBatch());
+					userConnections.recordTableChanges(p.conn, p.login, p.sql);
+					return new FlightInfo(EMPTY_SCHEMA, descriptor, Collections.emptyList(), -1, changed);
 				}
 				boolean first = p.ps.execute();
 				if (!p.returnsRows || !first) {
+					userConnections.recordTableChanges(p.conn, p.login, p.sql);
 					return new FlightInfo(EMPTY_SCHEMA, descriptor, Collections.emptyList(), -1,
 							DuckDBArrowUtil.updateCount(p.ps, first));
 				}
@@ -525,6 +531,7 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 						if (!batches) {
 							total += runOnce(p, query);
 						}
+						userConnections.recordTableChanges(p.conn, p.login, p.sql);
 					} finally {
 						runningQueries.finish(query);
 						p.touch();

@@ -597,6 +597,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 					sql, null);
 			try {
 				outcome = DuckDBArrowUtil.run(conn, sql, query);
+				userConnections.recordTableChanges(conn, context.peerIdentity(), sql);
 			} finally {
 				runningQueries.finish(query);
 			}
