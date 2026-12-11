@@ -3,7 +3,7 @@
 All notable changes to OpenCanard are listed here. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0.0, a minor version may break compatibility.
 
-## [0.1.0] - 2026-12-09
+## [0.1.0] - 2026-12-11
 
 First release.
 
