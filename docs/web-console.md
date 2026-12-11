@@ -40,7 +40,9 @@ Open `http://localhost:8084/opencanard-console/` (`/` redirects there) and sign 
   session (or the previous user) stays on screen, and a query still running when you signed out is ignored
   when it finishes.
 - **Layout.** Drag the dividers (or focus one and use the arrow keys) to resize the panels. The theme button
-  switches between light and dark; the first choice follows the system.
+  switches between light and dark; **Options › Preferences › Appearance** also offers *Same as system*, the
+  default.
+- **Change your password** in **Options › Preferences**, see [Options](#options).
 
 ## External Sources
 
@@ -215,6 +217,14 @@ away when you come back to it, and stops refreshing when another tab is shown or
   unload, so a loaded extension cannot be unticked). Admins install and remove extensions in
   **Administration › Install Extensions**.
 
+**Preferences** opens a pop-up with two tabs:
+
+- **Change password**: your current password and the new one twice. The new one follows the rules of user creation
+  (at most 72 bytes). Your other sessions end, and every JWT issued to you before stops working; this console stays
+  signed in.
+- **Appearance**: *Light*, *Dark* or *Same as system*. It applies at once and is kept in this browser, like the
+  theme button of the top bar.
+
 ## Administration (admins only)
 
 Users with the role `admin` also see an **Administration** drop-down, whose pages open as [tabs](#tabs).
@@ -229,6 +239,8 @@ admin:
 - **delete a user**: after a confirmation that lists the files involved, the user, its roles, its S3 storages and
   its database files in the data folder are removed. The built-in admin user has no Delete button, and your own
   account's is disabled; the server refuses both anyway;
+- **reset a password** (**Password** button): a new password, typed twice. The user's open sessions end. Your own
+  account's button is disabled: change your password in **Options › Preferences**;
 - **grant or revoke privileges** (**Privileges** button): one checkbox per privilege, ticked to grant it and
   unticked to revoke it. A privilege the user also gets through one of its roles says so. The Roles column shows the
   user's privileges next to its roles (dimmed when they come from a role).
@@ -313,6 +325,7 @@ All calls need `Authorization: Bearer <token>` (or Basic credentials) and appear
 | Method and path | Purpose |
 |-----------------|---------|
 | `GET /api/session` | login, whether it is an admin, which database, `historySize` |
+| `PUT /api/me/password` | change your password: `{"currentPassword", "newPassword"}`; answers `{"token"}`, the new token for this session |
 | `GET /api/catalog` | databases, schemas, tables, views, indexes |
 | `GET /api/columns?catalog=&schema=&table=` | columns of a table or view |
 | `GET /api/table?catalog=&schema=&table=` | details of a table or view: `{"catalog", "schema", "name", "type": "TABLE" \| "VIEW", "comment", "columns": [{"name", "type", "nullable", "default", "primaryKey", "comment"}], "createdBy", "createdAt", "modifiedBy", "modifiedAt"}`; the dates are ISO-8601 instants, and the creator and dates are `null` when not recorded. 404 when there is no such table |

@@ -16,6 +16,7 @@ import org.duckdb.DuckDBConnection;
 import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.google.common.cache.CacheBuilder;
 
+import io.opencanard.user.User;
 import io.opencanard.user.UserRepository;
 
 /**
@@ -30,7 +31,8 @@ import io.opencanard.user.UserRepository;
  * </ol>
  * Anything else (no header, another scheme, an unknown, forged, unsigned, malformed or expired token) is refused with
  * {@code UNAUTHENTICATED}. Whatever the scheme, the user must still exist when the call is made: a user deleted after
- * signing in loses access at once, also through tokens issued before.
+ * signing in loses access at once, also through tokens issued before. A JWT issued before the user's last password
+ * change or reset is refused too; the random tokens of a Basic login stay valid until they expire (#28).
  */
 public class FlightAuthenticator implements CallHeaderAuthenticator {
 
@@ -50,15 +52,21 @@ public class FlightAuthenticator implements CallHeaderAuthenticator {
 	public AuthResult authenticate(CallHeaders headers) {
 		String bearer = AuthUtilities.getValueFromAuthHeader(headers, Auth2Constants.BEARER_PREFIX);
 		if (bearer != null && JwtTokens.looksLikeJwt(bearer)) {
-			String login;
+			JwtTokens.Verified token;
 			try {
-				login = JwtTokens.verify(bearer);
+				token = JwtTokens.verifyToken(bearer);
 			} catch (JWTVerificationException e) {
 				logger.info("[flight-auth] JWT refused: {}", e.getMessage());
 				throw CallStatus.UNAUTHENTICATED.withDescription("Invalid or expired token, sign in again")
 						.toRuntimeException();
 			}
-			requireExistingUser(login);
+			User user = requireExistingUser(token.login);
+			// A password change or reset ends every JWT issued before it (#45)
+			if (JwtTokens.issuedBeforePasswordChange(token.issuedAtMs, user.getPasswordChangedMs())) {
+				throw CallStatus.UNAUTHENTICATED.withDescription("The password was changed, sign in again")
+						.toRuntimeException();
+			}
+			String login = token.login;
 			return () -> login;
 		}
 
@@ -68,17 +76,18 @@ public class FlightAuthenticator implements CallHeaderAuthenticator {
 		return result;
 	}
 
-	private void requireExistingUser(String login) {
-		boolean exists;
+	private User requireExistingUser(String login) {
+		User user;
 		try (Connection c = ((DuckDBConnection) metadatadb).duplicate()) {
-			exists = login != null && users.getUser(c, login) != null;
+			user = login == null ? null : users.getUser(c, login);
 		} catch (Exception e) {
 			logger.error("[flight-auth] cannot look up user '{}'", login, e);
 			throw CallStatus.UNAUTHENTICATED.withDescription("Internal error during login").toRuntimeException();
 		}
-		if (!exists) {
+		if (user == null) {
 			throw CallStatus.UNAUTHENTICATED.withDescription("The user of this token no longer exists")
 					.toRuntimeException();
 		}
+		return user;
 	}
 }

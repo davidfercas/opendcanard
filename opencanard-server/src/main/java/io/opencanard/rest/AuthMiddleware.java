@@ -5,13 +5,15 @@ import java.util.Base64;
 import io.javalin.http.Context;
 import io.javalin.http.Handler;
 import io.javalin.http.UnauthorizedResponse;
+import io.opencanard.auth.JwtTokens;
 import io.opencanard.user.User;
 
 /**
  * Protects the /management/* routes. Accepts either
  * <ul>
  * <li>{@code Authorization: Basic <base64(user:password)>}, checked against the users table, or</li>
- * <li>{@code Authorization: Bearer <JWT>}, as issued by {@code POST /api/login}.</li>
+ * <li>{@code Authorization: Bearer <JWT>}, as issued by {@code POST /api/login}. A token issued before the user's
+ * last password change or reset is refused.</li>
  * </ul>
  * On success it stores the {@code userRoles} and {@code username} attributes in the request context,
  * which the endpoint handlers read.
@@ -55,12 +57,16 @@ public class AuthMiddleware implements Handler {
 
 		} else if (authHeader.startsWith("Bearer ")) {
 			try {
-				String login = io.opencanard.auth.JwtTokens.verify(authHeader.substring(7));
+				JwtTokens.Verified token = JwtTokens.verifyToken(authHeader.substring(7));
 				// The roles come from the users table, not from the token: a user deleted (or whose role changed)
 				// after signing in must not keep the rights the token was issued with.
-				User user = this.controller.findUser(login);
+				User user = this.controller.findUser(token.login);
 				if (user == null) {
 					throw new UnauthorizedResponse("The user of this token no longer exists");
+				}
+				// A password change or reset ends every session opened before it (#45)
+				if (JwtTokens.issuedBeforePasswordChange(token.issuedAtMs, user.getPasswordChangedMs())) {
+					throw new UnauthorizedResponse("The password was changed, sign in again");
 				}
 				ctx.attribute("userRoles", user.getRoles());
 				ctx.attribute("username", user.getUsername());

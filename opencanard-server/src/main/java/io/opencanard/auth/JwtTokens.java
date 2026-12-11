@@ -145,6 +145,26 @@ public final class JwtTokens {
 	 * @throws JWTVerificationException if the token is malformed, forged, unsigned, expired or incomplete
 	 */
 	public static String verify(String token) throws JWTVerificationException {
+		return verifyToken(token).login;
+	}
+
+	/** A verified token: who it was issued to and when. */
+	public static final class Verified {
+		public final String login;
+		/** {@code iat} in epoch milliseconds (whole seconds), or {@code null} if the token has none. */
+		public final Long issuedAtMs;
+
+		Verified(String login, Long issuedAtMs) {
+			this.login = login;
+			this.issuedAtMs = issuedAtMs;
+		}
+	}
+
+	/**
+	 * Like {@link #verify(String)}, and also returns the issue time, to compare with
+	 * {@link #issuedBeforePasswordChange}.
+	 */
+	public static Verified verifyToken(String token) throws JWTVerificationException {
 		if (token == null || token.isEmpty()) {
 			throw new JWTVerificationException("Empty token");
 		}
@@ -157,7 +177,28 @@ public final class JwtTokens {
 		if (subject == null || subject.isEmpty()) {
 			throw new JWTVerificationException("The token has no subject");
 		}
-		return subject;
+		Date iat = decoded.getIssuedAt();
+		return new Verified(subject, iat == null ? null : iat.getTime());
+	}
+
+	/**
+	 * Whether a token must be refused because the user's password changed after it was issued (#45).
+	 * <p>
+	 * {@code iat} only has whole seconds, so the change time is truncated to its second too: a token issued in the same
+	 * second as the change (the one handed out with the change itself) is still accepted. A token without {@code iat}
+	 * is refused once the password has changed.
+	 *
+	 * @param issuedAtMs        {@link Verified#issuedAtMs}
+	 * @param passwordChangedMs {@link io.opencanard.user.User#getPasswordChangedMs()}; {@code null} = never changed
+	 */
+	public static boolean issuedBeforePasswordChange(Long issuedAtMs, Long passwordChangedMs) {
+		if (passwordChangedMs == null) {
+			return false;
+		}
+		if (issuedAtMs == null) {
+			return true;
+		}
+		return issuedAtMs / 1000 < passwordChangedMs / 1000;
 	}
 
 	/**

@@ -40,7 +40,8 @@ import io.opencanard.user.UserAlreadyExistsException;
 import io.opencanard.user.UserService;
 
 /**
- * The administration endpoints behind the console's Administration menu: users ({@code /management/users}), roles
+ * The administration endpoints behind the console's Administration menu: users ({@code /management/users}, with
+ * {@code .../{username}/password} to reset a password), roles
  * ({@code /management/roles}) and the privileges granted to them ({@code /management/privileges},
  * {@code .../{name}/privileges/{privilege}}). Every one of them requires the role {@code admin}, read from the users tables on each
  * call by {@link AuthMiddleware}.
@@ -178,6 +179,38 @@ public class AdminController {
 		} catch (Exception e) {
 			logger.error("Failed to set the roles of '{}'", username, e);
 			ctx.status(500).json(Map.of("title", "The roles could not be changed: " + e.getMessage()));
+		}
+	}
+
+	@OpenApi(path = "/management/users/{username}/password", methods = HttpMethod.PUT,
+			summary = "Reset the password of a user",
+			description = "Sets a new password for another user with {\"password\": \"...\"} (same rules as at user "
+					+ "creation: not empty, at most 72 bytes). Every token issued to that user before the reset stops "
+					+ "working. To change your own password use PUT /api/me/password, which asks for the current one. "
+					+ "Requires the admin role.",
+			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Management" },
+			pathParams = { @OpenApiParam(name = "username", required = true) },
+			requestBody = @OpenApiRequestBody(required = true,
+					content = @OpenApiContent(from = ResetPasswordRequest.class)),
+			responses = { @OpenApiResponse(status = "200", description = "{username}"),
+					@OpenApiResponse(status = "400", description = "Invalid password, or your own account"),
+					@OpenApiResponse(status = "401", description = "Missing or invalid credentials"),
+					@OpenApiResponse(status = "403", description = "User does not have the admin role"),
+					@OpenApiResponse(status = "404", description = "The user does not exist") })
+	public void resetUserPassword(Context ctx) {
+		requireAdmin(ctx);
+		String username = ctx.pathParam("username");
+		String password = string(body(ctx), "password");
+		try {
+			users.resetPassword(username, password, ctx.attribute("username"));
+			ctx.json(Map.of("username", username));
+		} catch (IllegalArgumentException | NotAllowedException e) {
+			throw new BadRequestResponse(e.getMessage());
+		} catch (NotFoundException e) {
+			throw new NotFoundResponse(e.getMessage());
+		} catch (Exception e) {
+			logger.error("Failed to reset the password of '{}'", username, e);
+			ctx.status(500).json(Map.of("title", "The password could not be reset: " + e.getMessage()));
 		}
 	}
 
@@ -451,7 +484,7 @@ public class AdminController {
 	}
 
 	@SuppressWarnings("unchecked")
-	private static Map<String, Object> body(Context ctx) {
+	static Map<String, Object> body(Context ctx) {
 		try {
 			Map<String, Object> body = ctx.bodyAsClass(Map.class);
 			return body != null ? body : Map.of();
@@ -460,7 +493,7 @@ public class AdminController {
 		}
 	}
 
-	private static String string(Map<String, Object> body, String key) {
+	static String string(Map<String, Object> body, String key) {
 		Object v = body.get(key);
 		return v instanceof String ? (String) v : null;
 	}

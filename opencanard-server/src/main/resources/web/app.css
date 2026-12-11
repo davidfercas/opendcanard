@@ -411,3 +411,27 @@ table.grid.queries { width: 100%; table-layout: fixed; }
 .grid.table-columns td.c-name .pk { color: #c99a06; }
 .grid.table-columns td.c-pos { color: var(--muted); font-variant-numeric: tabular-nums; }
 .grid.table-columns td.c-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Preferences (#45): change password, appearance */
+.dialog.prefs { width: min(460px, calc(100vw - 32px)); }
+.prefs-body { padding: 20px 22px 18px; }
+.prefs .prefs-panel { padding: 0; }
+.prefs-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 0 0 16px; }
+.prefs-tab { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; margin-bottom: -1px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font-size: 13px; }
+.prefs-tab:hover { color: var(--text); }
+.prefs-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--duck); font-weight: 600; }
+.theme-picker { border: 0; padding: 0; margin: 0 0 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.theme-option { display: grid; justify-items: center; gap: 8px; padding: 10px 8px 9px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; font-size: 13px; text-align: center; }
+.theme-option:hover { background: var(--panel-alt); }
+.theme-option input { position: absolute; opacity: 0; pointer-events: none; }
+.theme-option:has(input:checked) { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal); background: var(--teal-soft); }
+.theme-option:has(input:focus-visible) { outline: 2px solid var(--teal); outline-offset: 1px; }
+.theme-swatch { width: 100%; height: 44px; border-radius: 4px; border: 1px solid var(--line); position: relative; overflow: hidden; }
+.theme-swatch::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 9px; }
+.theme-swatch::after { content: ""; position: absolute; left: 8px; right: 30%; top: 17px; height: 5px; border-radius: 2px; box-shadow: 0 9px 0 0 currentColor; background: currentColor; }
+.theme-swatch.light { background: #f4f6f8; color: #c7ced7; }
+.theme-swatch.light::before { background: #0f2239; }
+.theme-swatch.dark { background: #121b26; color: #2d3d50; }
+.theme-swatch.dark::before { background: #08121f; }
+.theme-swatch.system { background: linear-gradient(135deg, #f4f6f8 50%, #121b26 50%); color: #8b98a8; }
+.theme-swatch.system::before { background: #0f2239; }

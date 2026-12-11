@@ -64,13 +64,7 @@ public class UserService {
 	 */
 	public synchronized User createUser(String username, String password, List<String> roles) throws Exception {
 		UsernameValidator.validate(username);
-
-		if (password == null || password.isEmpty()) {
-			throw new IllegalArgumentException("Password must not be empty");
-		}
-		if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
-			throw new IllegalArgumentException("Password must be at most " + MAX_PASSWORD_BYTES + " bytes");
-		}
+		validatePassword(password);
 
 		try (Connection c = duplicate()) {
 			List<String> clean = cleanRoles(c, roles == null || roles.isEmpty() ? List.of(DEFAULT_ROLE) : roles);
@@ -230,6 +224,71 @@ public class UserService {
 			logger.info("[delete-user] user '{}' deleted ({} database file(s) and {} storage(s) removed)", username,
 					removed.size(), storages);
 			return removed;
+		}
+	}
+
+	/**
+	 * Changes the password of the signed-in user, who must give the current one. Tokens issued to the user before the
+	 * change stop being accepted.
+	 *
+	 * @throws IllegalArgumentException the new password breaks the rules of {@link #createUser} or equals the current
+	 * @throws NotAllowedException      the current password is wrong
+	 * @throws NotFoundException        the user does not exist (any more)
+	 * @return when the password was changed (epoch milliseconds)
+	 */
+	public synchronized long changeOwnPassword(String username, String currentPassword, String newPassword)
+			throws Exception {
+		validatePassword(newPassword);
+		try (Connection c = duplicate()) {
+			User user = userRepository.getUser(c, username);
+			if (user == null) {
+				throw new NotFoundException("User '" + username + "' does not exist");
+			}
+			BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+			if (currentPassword == null || currentPassword.isEmpty()
+					|| !encoder.matches(currentPassword, user.getPasswordHash())) {
+				throw new NotAllowedException("The current password is wrong");
+			}
+			if (encoder.matches(newPassword, user.getPasswordHash())) {
+				throw new IllegalArgumentException("The new password must be different from the current one");
+			}
+			long now = System.currentTimeMillis();
+			userRepository.updatePassword(c, username, encoder.encode(newPassword), now);
+			logger.info("[user-password] '{}' changed their password", username);
+			return now;
+		}
+	}
+
+	/**
+	 * Sets a new password for another user (admins). Tokens issued to that user before the reset stop being accepted.
+	 * Admins change their own password with {@link #changeOwnPassword}, which asks for the current one.
+	 *
+	 * @param requestedBy the admin asking for it
+	 * @throws IllegalArgumentException the new password breaks the rules of {@link #createUser}
+	 * @throws NotAllowedException      {@code username} is {@code requestedBy}
+	 * @throws NotFoundException        the user does not exist
+	 */
+	public synchronized void resetPassword(String username, String newPassword, String requestedBy) throws Exception {
+		if (username != null && username.equals(requestedBy)) {
+			throw new NotAllowedException("Change your own password in Options › Preferences, which asks for the current one");
+		}
+		validatePassword(newPassword);
+		String hash = new BCryptPasswordEncoder().encode(newPassword);
+		try (Connection c = duplicate()) {
+			if (!userRepository.updatePassword(c, username, hash, System.currentTimeMillis())) {
+				throw new NotFoundException("User '" + username + "' does not exist");
+			}
+		}
+		logger.info("[user-password] '{}' reset the password of '{}'", requestedBy, username);
+	}
+
+	/** The rules for every new password: not empty and at most {@value #MAX_PASSWORD_BYTES} bytes (BCrypt). */
+	private static void validatePassword(String password) {
+		if (password == null || password.isEmpty()) {
+			throw new IllegalArgumentException("Password must not be empty");
+		}
+		if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+			throw new IllegalArgumentException("Password must be at most " + MAX_PASSWORD_BYTES + " bytes");
 		}
 	}
 

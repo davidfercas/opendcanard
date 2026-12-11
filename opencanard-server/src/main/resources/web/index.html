@@ -36,6 +36,7 @@
 	<symbol id="i-plug" viewBox="0 0 16 16"><path d="M5.5 2v3.2M10.5 2v3.2M3.8 5.2h8.4v2.3a4.2 4.2 0 0 1-8.4 0zM8 11.7V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 	<symbol id="i-options" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
 	<symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.6 8l-2.1 1.8M8 10.2h3.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+	<symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.8 13.5c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
 	<symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.8v10.4A5.2 5.2 0 0 0 8 2.8z" fill="currentColor"/></symbol>
 </svg>
 
@@ -65,6 +66,7 @@
 				<button id="optLoadExt" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
 				<button id="optShell" class="admin-item" type="button" role="menuitem" title="Open a new query tab"><svg class="ico"><use href="#i-terminal"/></svg>Shell</button>
 				<button id="optQueries" class="admin-item" type="button" role="menuitem" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
+				<button id="optPreferences" class="admin-item" type="button" role="menuitem" title="Change your password and the look of the console"><svg class="ico"><use href="#i-user"/></svg>Preferences</button>
 			</div>
 		</div>
 		<div class="admin-menu" id="adminMenu" hidden>
@@ -502,6 +504,79 @@
 		<div class="dialog-actions">
 			<button type="button" class="btn" id="deleteRoleCancel">Keep role</button>
 			<button type="submit" class="btn danger" id="deleteRoleConfirm">Delete role</button>
+		</div>
+	</form>
+</dialog>
+
+<!-- Options: Preferences (#45). Change your own password; light or dark appearance (kept in this browser) -->
+<dialog id="prefsDialog" class="dialog small prefs" aria-labelledby="prefsTitle">
+	<div class="prefs-body">
+		<h2 id="prefsTitle">Preferences</h2>
+		<div class="prefs-tabs" role="tablist" aria-label="Preferences">
+			<button id="prefsTabPassword" class="prefs-tab" type="button" role="tab" aria-selected="true" aria-controls="prefsPassword"><svg class="ico"><use href="#i-key"/></svg>Change password</button>
+			<button id="prefsTabAppearance" class="prefs-tab" type="button" role="tab" aria-selected="false" aria-controls="prefsAppearance" tabindex="-1"><svg class="ico"><use href="#i-theme"/></svg>Appearance</button>
+		</div>
+
+		<form id="prefsPassword" class="prefs-panel" role="tabpanel" aria-labelledby="prefsTabPassword" novalidate>
+			<!-- lets password managers tie the new password to this login -->
+			<input id="pwUser" type="text" autocomplete="username" hidden readonly>
+			<div class="fields">
+				<div class="field span2">
+					<label for="pwCurrent">Current password</label>
+					<input id="pwCurrent" type="password" autocomplete="current-password" required>
+				</div>
+				<div class="field span2">
+					<label for="pwNew">New password</label>
+					<input id="pwNew" type="password" autocomplete="new-password" required>
+				</div>
+				<div class="field span2">
+					<label for="pwConfirm">Repeat the new password</label>
+					<input id="pwConfirm" type="password" autocomplete="new-password" required>
+					<span class="help">Up to 72 bytes. Your other sessions, and JWTs issued to you, stop working; this one stays signed in.</span>
+				</div>
+			</div>
+			<p id="pwError" class="form-error" role="alert" hidden></p>
+			<p id="pwNotice" class="test-result ok" role="status" hidden></p>
+			<div class="dialog-actions">
+				<button type="button" class="btn prefs-close">Close</button>
+				<button type="submit" class="run" id="pwSave">Change password</button>
+			</div>
+		</form>
+
+		<div id="prefsAppearance" class="prefs-panel" role="tabpanel" aria-labelledby="prefsTabAppearance" hidden>
+			<fieldset class="theme-picker" id="themePicker">
+				<legend class="sr-only">Appearance</legend>
+				<label class="theme-option"><input type="radio" name="theme" value="light"><span class="theme-swatch light" aria-hidden="true"></span><span>Light</span></label>
+				<label class="theme-option"><input type="radio" name="theme" value="dark"><span class="theme-swatch dark" aria-hidden="true"></span><span>Dark</span></label>
+				<label class="theme-option"><input type="radio" name="theme" value="system"><span class="theme-swatch system" aria-hidden="true"></span><span>Same as system</span></label>
+			</fieldset>
+			<p class="dialog-note">Applies at once and is kept in this browser.</p>
+			<div class="dialog-actions">
+				<button type="button" class="btn prefs-close">Close</button>
+			</div>
+		</div>
+	</div>
+</dialog>
+
+<!-- Administration: reset the password of a user (#45) -->
+<dialog id="resetPasswordDialog" class="dialog small" aria-labelledby="resetPasswordTitle">
+	<form id="resetPasswordForm" method="dialog" novalidate autocomplete="off">
+		<h2 id="resetPasswordTitle">Reset password</h2>
+		<div class="fields">
+			<div class="field span2">
+				<label for="rpNew">New password</label>
+				<input id="rpNew" type="password" autocomplete="new-password" required>
+			</div>
+			<div class="field span2">
+				<label for="rpConfirm">Repeat the new password</label>
+				<input id="rpConfirm" type="password" autocomplete="new-password" required>
+				<span class="help">Up to 72 bytes. The user is signed out everywhere and signs in again with this password.</span>
+			</div>
+		</div>
+		<p id="resetPasswordError" class="form-error" role="alert" hidden></p>
+		<div class="dialog-actions">
+			<button type="button" class="btn" id="resetPasswordCancel">Cancel</button>
+			<button type="submit" class="run" id="resetPasswordSave">Reset password</button>
 		</div>
 	</form>
 </dialog>

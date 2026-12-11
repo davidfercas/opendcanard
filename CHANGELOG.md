@@ -3,6 +3,18 @@
 All notable changes to OpenCanard are listed here. Versions follow [Semantic Versioning](https://semver.org);
 before 1.0.0, a minor version may break compatibility.
 
+## [Unreleased]
+
+### Users and security
+- Password change (#45): every user changes their own password with `PUT /api/me/password` (current password
+  required), and admins set a new one for another user with `PUT /management/users/{username}/password`. A change
+  or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
+  `opencanard_users.password_changed_ms` is added at the first start.
+
+### Web console
+- **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
+  *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.
+
 ## [0.1.0] - 2026-12-11
 
 First release.

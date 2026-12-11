@@ -312,6 +312,8 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 					}
 					logger.info("[metadata-init] table opencanard_users created");
 				}
+				// 1'. password_changed_ms (#45): tables of earlier versions do not have it
+				UserRepository.migrate(conn);
 
 				// 1a. roles: opencanard_roles (name, description) and opencanard_user_roles (user -> roles), with the
 				// built-in roles; users of earlier versions had one "role" column, moved here and then dropped

@@ -127,7 +127,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog'].forEach(function (id) {
+		['storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog', 'prefsDialog', 'resetPasswordDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close();
 		});
@@ -2036,6 +2036,15 @@
 			grant.title = 'Grant or revoke privileges';
 			grant.addEventListener('click', function () { openPrivileges({ kind: 'user', item: u }); });
 			actions.appendChild(grant);
+			var reset = el('button', { type: 'button', class: 'btn small', 'aria-label': 'Reset the password of ' + u.username }, [icon('i-key'), document.createTextNode('Password')]);
+			if (u.username === me) {
+				reset.disabled = true;
+				reset.title = 'Change your own password in Options › Preferences';
+			} else {
+				reset.title = 'Set a new password for ' + u.username;
+			}
+			reset.addEventListener('click', function () { openResetPassword(u); });
+			actions.appendChild(reset);
 			// the built-in admin user cannot be deleted: no button at all
 			if (!u['protected']) {
 				var del = el('button', { type: 'button', class: 'btn small danger-outline', 'aria-label': 'Delete ' + u.username }, [icon('i-trash'), document.createTextNode('Delete')]);
@@ -2170,6 +2179,146 @@
 		}, function (e) {
 			showFormError('deleteUserError', adminError(e));
 			confirm.disabled = false;
+		});
+	});
+
+	// ----- Options › Preferences (#45): change your password, appearance -----
+
+	var prefsDialog = $('prefsDialog');
+	var PREFS_TABS = [{ tab: 'prefsTabPassword', panel: 'prefsPassword' }, { tab: 'prefsTabAppearance', panel: 'prefsAppearance' }];
+
+	function selectPrefsTab(tabId, focus) {
+		PREFS_TABS.forEach(function (t) {
+			var on = t.tab === tabId;
+			$(t.tab).setAttribute('aria-selected', on ? 'true' : 'false');
+			$(t.tab).tabIndex = on ? 0 : -1;
+			$(t.panel).hidden = !on;
+		});
+		if (focus) $(tabId).focus();
+	}
+
+	PREFS_TABS.forEach(function (t, i) {
+		$(t.tab).addEventListener('click', function () { selectPrefsTab(t.tab); });
+		$(t.tab).addEventListener('keydown', function (event) {
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+			var next = PREFS_TABS[(i + (event.key === 'ArrowRight' ? 1 : PREFS_TABS.length - 1)) % PREFS_TABS.length];
+			selectPrefsTab(next.tab, true);
+			event.preventDefault();
+		});
+	});
+
+	function resetPasswordForm() {
+		$('prefsPassword').reset();
+		$('pwUser').value = state.session ? state.session.username : '';
+		showFormError('pwError', '');
+		showNotice('pwNotice', '');
+		$('pwSave').disabled = false;
+	}
+
+	$('optPreferences').addEventListener('click', function () {
+		closeMenus();
+		resetPasswordForm();
+		syncThemePicker();
+		selectPrefsTab('prefsTabPassword');
+		prefsDialog.showModal();
+		$('pwCurrent').focus();
+	});
+
+	Array.prototype.forEach.call(document.querySelectorAll('#prefsDialog .prefs-close'), function (b) {
+		b.addEventListener('click', function () { prefsDialog.close(); });
+	});
+	// never leave passwords in the form once the dialog is closed (Escape, Close or the backdrop)
+	prefsDialog.addEventListener('close', function () { $('prefsPassword').reset(); });
+
+	$('prefsPassword').addEventListener('submit', function (event) {
+		event.preventDefault();
+		showFormError('pwError', '');
+		showNotice('pwNotice', '');
+		var current = $('pwCurrent').value;
+		var next = $('pwNew').value;
+		if (!current) {
+			showFormError('pwError', 'Type your current password.');
+			$('pwCurrent').focus();
+			return;
+		}
+		if (!next) {
+			showFormError('pwError', 'Type the new password.');
+			$('pwNew').focus();
+			return;
+		}
+		if (next !== $('pwConfirm').value) {
+			showFormError('pwError', 'The two new passwords are not the same.');
+			$('pwConfirm').focus();
+			return;
+		}
+		if (next === current) {
+			showFormError('pwError', 'The new password must be different from the current one.');
+			$('pwNew').focus();
+			return;
+		}
+		var save = $('pwSave');
+		save.disabled = true;
+		var epoch = state.epoch;
+		api('/api/me/password', { method: 'PUT', body: { currentPassword: current, newPassword: next } }).then(function (data) {
+			if (epoch !== state.epoch) return;
+			// the old token stopped working with the change: keep this session on the new one
+			if (data && data.token) {
+				state.token = data.token;
+				tokenStore(data.token);
+			}
+			$('prefsPassword').reset();
+			$('pwUser').value = state.session ? state.session.username : '';
+			showNotice('pwNotice', 'Password changed. Use it the next time you sign in.');
+			save.disabled = false;
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			showFormError('pwError', e.status === 403 ? 'The current password is wrong.' : e.message);
+			save.disabled = false;
+			if (e.status === 403) { $('pwCurrent').select(); $('pwCurrent').focus(); }
+		});
+	});
+
+	// ----- reset the password of a user (#45) -----
+
+	var resetPasswordDialog = $('resetPasswordDialog');
+	var resettingUser = null;
+
+	function openResetPassword(u) {
+		resettingUser = u;
+		$('resetPasswordForm').reset();
+		showFormError('resetPasswordError', '');
+		$('resetPasswordTitle').textContent = 'Reset the password of ' + u.username;
+		$('resetPasswordSave').disabled = false;
+		resetPasswordDialog.showModal();
+		$('rpNew').focus();
+	}
+
+	$('resetPasswordCancel').addEventListener('click', function () { resetPasswordDialog.close(); });
+	$('resetPasswordForm').addEventListener('submit', function (event) {
+		event.preventDefault();
+		if (!resettingUser) return;
+		var pw = $('rpNew').value;
+		if (!pw) {
+			showFormError('resetPasswordError', 'Type the new password.');
+			$('rpNew').focus();
+			return;
+		}
+		if (pw !== $('rpConfirm').value) {
+			showFormError('resetPasswordError', 'The two passwords are not the same.');
+			$('rpConfirm').focus();
+			return;
+		}
+		var save = $('resetPasswordSave');
+		save.disabled = true;
+		var name = resettingUser.username;
+		api('/management/users/' + encodeURIComponent(name) + '/password', { method: 'PUT', body: { password: pw } }).then(function () {
+			resetPasswordDialog.close();
+			$('resetPasswordForm').reset();
+			showFormError('usersError', '');
+			showNotice('usersNotice', 'Password of "' + name + '" reset. Their open sessions have ended.');
+		}, function (e) {
+			showFormError('resetPasswordError', adminError(e));
+			save.disabled = false;
 		});
 	});
 
@@ -2768,7 +2917,7 @@
 		});
 	});
 
-	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog].forEach(function (d) {
+	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog, resetPasswordDialog, prefsDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 
@@ -2832,16 +2981,38 @@
 
 	// ---------- theme ----------
 
+	// 'light' or 'dark' are kept in localStorage (oc.theme); without it the console follows the system setting.
 	function applyTheme(theme) {
 		if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+		else document.documentElement.removeAttribute('data-theme');
+	}
+
+	function themePreference() {
+		var t = store('oc.theme');
+		return t === 'light' || t === 'dark' ? t : 'system';
+	}
+
+	function setTheme(theme) {
+		applyTheme(theme);
+		store('oc.theme', theme === 'light' || theme === 'dark' ? theme : null);
+		syncThemePicker();
+	}
+
+	function syncThemePicker() {
+		var pref = themePreference();
+		Array.prototype.forEach.call(document.querySelectorAll('#themePicker input[name="theme"]'), function (r) {
+			r.checked = r.value === pref;
+		});
 	}
 
 	$('themeBtn').addEventListener('click', function () {
 		var current = document.documentElement.getAttribute('data-theme') ||
 			(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-		var next = current === 'dark' ? 'light' : 'dark';
-		applyTheme(next);
-		store('oc.theme', next);
+		setTheme(current === 'dark' ? 'light' : 'dark');
+	});
+
+	$('themePicker').addEventListener('change', function (event) {
+		if (event.target && event.target.name === 'theme') setTheme(event.target.value);
 	});
 
 	// ---------- start ----------
