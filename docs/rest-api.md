@@ -20,7 +20,9 @@ not checked against a running instance.
 | `GET` | `/management/users` | admin | Lists users: `username`, `roles`, `protected` (the built-in admin user), `created_at`, `databases` (the files registered in `opencanard_databases`), `privileges` (granted to the user) and `effectivePrivileges` (also those of its roles). Password hashes are not returned. |
 | `POST` | `/management/users` | admin | Creates a user and the user's own DuckDB file, see [Creating a user](#creating-a-user). |
 | `PUT` | `/management/users/{username}/roles` | admin | Replaces the roles of a user, see [Roles](#roles). |
+| `PUT` | `/management/users/{username}/password` | admin | Sets a new password for another user, see [Changing a password](#changing-a-password). |
 | `DELETE` | `/management/users/{username}` | admin | Deletes a user and its database files, see [Deleting a user](#deleting-a-user). |
+| `PUT` | `/api/me/password` | any | Changes your own password, see [Changing a password](#changing-a-password). |
 | `GET` | `/management/roles` | admin | Lists roles: `name`, `description`, `users` (how many have it), `privileges`, `builtIn`. |
 | `POST` | `/management/roles` | admin | Creates a role, see [Roles](#roles). |
 | `PUT` | `/management/roles/{name}` | admin | Changes the description and the name of a role. |
@@ -108,6 +110,33 @@ which nobody can delete, or for the caller's own account.
 
 Bearer tokens are checked against the users table on every call: a deleted user's token stops working at once,
 and a token issued to an admin stops granting the admin role as soon as the user loses it.
+
+### Changing a password
+
+Every user changes their own password with the current one. The answer carries a new token: the one used for the
+call stops working with the change.
+
+```bash
+curl -s -X PUT http://localhost:8084/api/me/password -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"currentPassword": "change-me", "newPassword": "s3cret-and-long"}'
+# {"token": "<new JWT>"}
+```
+
+An admin sets a new password for another user, without knowing the old one:
+
+```bash
+curl -s -X PUT http://localhost:8084/management/users/alice/password -u admin:change-me \
+  -H 'Content-Type: application/json' -d '{"password": "temporary-pass"}'
+# {"username": "alice"}
+```
+
+Both use the rules of user creation (not empty, at most 72 bytes). `/api/me/password` answers `400` for an invalid
+new password or one equal to the current, and `403` when the current password is wrong. The admin call answers
+`400` for an invalid password or the caller's own account (use `/api/me/password`), `403` without the `admin`
+role and `404` for an unknown user.
+
+After either call, every JWT issued to that user before is refused (`401`) on the REST API and on the Flight port.
 
 ### Roles
 

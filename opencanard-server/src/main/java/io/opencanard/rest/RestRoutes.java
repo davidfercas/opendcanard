@@ -17,10 +17,13 @@ public class RestRoutes {
 	private final ExtensionsController extensions;
 	private final UserExtensionsController userExtensions;
 	private final SourcesController sources;
+	private final AccountController account;
 
 	public RestRoutes(OpenCanardApiController controller, ConsoleController console, StorageController storages,
 			AdminController admin, SettingsController settings, ExtensionsController extensions,
-			UserExtensionsController userExtensions, SourcesController sources, AuthMiddleware authMiddleware) {
+			UserExtensionsController userExtensions, SourcesController sources, AccountController account,
+			AuthMiddleware authMiddleware) {
+		this.account = account;
 		this.sources = sources;
 		this.extensions = extensions;
 		this.userExtensions = userExtensions;
@@ -77,6 +80,7 @@ public class RestRoutes {
 			}
 		});
 		routes.get("/api/session", console::session);
+		routes.put("/api/me/password", account::changePassword);
 		routes.get("/api/extensions", userExtensions::list);
 		routes.put("/api/extensions/{name}", userExtensions::enable);
 		routes.delete("/api/extensions/{name}", userExtensions::disable);
@@ -107,6 +111,7 @@ public class RestRoutes {
 		routes.get("/management/users", admin::listUsers);
 		routes.post("/management/users", admin::createUser);
 		routes.put("/management/users/{username}/roles", admin::setUserRoles);
+		routes.put("/management/users/{username}/password", admin::resetUserPassword);
 		routes.delete("/management/users/{username}", admin::deleteUser);
 		routes.get("/management/roles", admin::listRoles);
 		routes.post("/management/roles", admin::createRole);

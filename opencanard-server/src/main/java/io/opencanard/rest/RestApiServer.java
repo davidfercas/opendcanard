@@ -45,6 +45,7 @@ public class RestApiServer implements AutoCloseable {
 				new ExtensionsController(new io.opencanard.extensions.ExtensionService(metadatadb)),
 				new UserExtensionsController(userConnections),
 				new SourcesController(userConnections),
+				new AccountController(userService, controller),
 				new AuthMiddleware(controller));
 
 		this.app = Javalin.create(config -> {

@@ -122,9 +122,12 @@ bcrypt hash):
 CREATE TABLE opencanard_users(
     username      VARCHAR PRIMARY KEY,
     password_hash VARCHAR NOT NULL,
-    created_at    TIMESTAMP NOT NULL DEFAULT now()
+    created_at    TIMESTAMP NOT NULL DEFAULT now(),
+    password_changed_ms BIGINT   -- last password change or reset, epoch ms; NULL = never
 );
 ```
+
+Servers of earlier versions get the `password_changed_ms` column added at the next start.
 
 If the file already exists, nothing is created or changed. To add more users, open the metadata
 database with the [DuckDB CLI](https://duckdb.org/docs/installation/) and run:
@@ -320,6 +323,21 @@ See [REST API](rest-api.md) for the endpoints. In short:
   `Authorization: Bearer <JWT>`. The same JWT also works on the Flight port.
 - The tokens are signed with the installation's own key, see below.
 
+## Changing a password
+
+- Every user changes their own password in the web console (**Options › Preferences › Change password**) or with
+  `PUT /api/me/password`, giving the current password.
+- An admin sets a new password for another user in **Administration › Users** (**Password** button) or with
+  `PUT /management/users/{username}/password`. Admins change their own password like everybody else, with the
+  current one.
+- The new password follows the rules of user creation (not empty, at most 72 bytes) and is stored as a bcrypt hash.
+- The time of the change is kept in `password_changed_ms`. Every JWT issued to the user before it is refused from
+  then on, on the REST API, in the web console and on the Flight port. The console that made the change gets a
+  new token and stays signed in.
+- Basic credentials are checked on every call, so the old password stops working at once everywhere.
+
+See [REST API](rest-api.md#changing-a-password) for the calls.
+
 ## JWT signing key
 
 The key that signs and verifies the JWTs is the first of these that exists:
@@ -348,6 +366,7 @@ write files with `COPY ... TO` and DuckDB keeps its access to the file system an
 4. `POST /management/shutdown` only requires an authenticated user, not the `admin` role.
 5. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still
    write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
-6. Only the first admin is created automatically; further users must be added by hand in the metadata database.
+6. A password change or reset does not end the random Flight bearer tokens handed out after a Basic login: they
+   stay valid until they expire (an hour without use) or the server restarts (#28). JWTs are refused at once.
 7. Admins are not sandboxed: their queries run on the metadata database with the file system access of the server
    process (#13).
