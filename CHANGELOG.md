@@ -6,6 +6,15 @@ before 1.0.0, a minor version may break compatibility.
 ## [Unreleased]
 
 ### Users and security
+- Native TLS (#10): with `tls.enabled=true`, `tls.certFile` and `tls.keyFile` (PEM, PKCS#8 key) the Flight port
+  speaks `grpc+tls://` and the REST port and web console `https://`, with the same certificate. `tls.rest.enabled=false`
+  keeps plain HTTP on the REST port. `tls.clientCaFile` turns on mutual TLS on the Flight port. A missing, unreadable
+  or mismatched certificate or key stops the server at startup. TLS stays off by default; a reverse proxy still works.
+  **Upgrade note:** these properties were ignored before; a configuration file with `tls.enabled=true` and paths
+  that do not exist now stops the server.
+- OpenCanard JDBC driver: `clientCertificate` and `clientKey` options for mutual TLS. The `OpenCanardClient` test
+  client gets `--tls`, `--tls-root-certs`, `--client-cert` and `--client-key`.
+- Docker image: `curl` is installed, and the `HEALTHCHECK` uses HTTPS when TLS is on.
 - Password change (#45): every user changes their own password with `PUT /api/me/password` (current password
   required), and admins set a new one for another user with `PUT /management/users/{username}/password`. A change
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column

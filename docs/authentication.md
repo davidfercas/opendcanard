@@ -9,13 +9,13 @@
 | --- | --- |
 | Flight port (`8815`) — `Basic` credentials | Checked against the users table (bcrypt). |
 | Flight port — `Bearer` token | The token issued after a successful `Basic` call, or the JWT of the REST login (signature, issuer, subject and expiry verified). Anything else is refused, and so is any token of a user that no longer exists. |
-| Flight port — transport | **Plaintext gRPC.** Put a TLS-terminating reverse proxy in front, see [TLS](#tls). |
-| REST API (`8084`) | Login returns a signed JWT; `/management/*` requires credentials or a JWT. Plain HTTP. |
+| Flight port — transport | gRPC over TLS with `tls.enabled=true`, optionally with client certificates (mutual TLS); plaintext gRPC otherwise. See [TLS](#tls). |
+| REST API (`8084`) | Login returns a signed JWT; `/management/*` requires credentials or a JWT. HTTPS with `tls.enabled=true`, plain HTTP otherwise. |
 | Query restrictions | Queries of non-admin users are [sandboxed](#duckdb-sandbox): they reach only the user's own database, its S3 storages and the directories of `sandbox.allowed.directories`. Users with the privilege [`READ_ONLY`](#privileges) also get a read-only database; everyone else can change its own database. |
 | JWT signing secret | Random per installation (`metadata/jwt.key`), or set with `OPENCANARD_JWT_SECRET` / `jwt.secret`. See [JWT signing key](#jwt-signing-key). |
 
 Until the gaps below are fixed, run OpenCanard only on a trusted network (loopback, a private network,
-or behind a reverse proxy / VPN that provides TLS and access control), and do not rely on it to keep
+or with [TLS](#tls) turned on and a firewall or VPN for access control), and do not rely on it to keep
 data away from other users of that network.
 
 ## Users
@@ -246,10 +246,71 @@ Admins are not sandboxed: they work on the metadata database (see [Per-user data
 
 ## TLS
 
-OpenCanard itself speaks plain gRPC on the Flight port and plain HTTP on the REST port: credentials and query
-results are not encrypted between the client and the server. Native TLS is tracked in #10. Until then, the
-supported setup is a **reverse proxy that terminates TLS** in front of both ports, with OpenCanard listening only
-on the loopback interface:
+TLS is **off by default**: the Flight port then speaks plain gRPC and the REST port plain HTTP, so credentials,
+tokens and query results travel in clear text. Turn it on in the server itself, or put a reverse proxy that
+terminates TLS in front of it.
+
+### Native TLS
+
+Set these in `conf/opencanard.properties` and restart:
+
+```properties
+tls.enabled=true
+# PEM files; relative paths are inside conf/
+tls.certFile=tls/fullchain.pem   # the server certificate first, then the intermediates
+tls.keyFile=tls/privkey.pem      # unencrypted PKCS#8 key (BEGIN PRIVATE KEY)
+```
+
+Both ports then use the same certificate: the Flight port (`8815`) becomes `grpc+tls://` and the REST port
+(`8084`) `https://`. Plain connections to either port no longer work. Let's Encrypt's `fullchain.pem` and
+`privkey.pem` can be used as they are. A key in another format is refused at startup with the command that converts
+it:
+
+```bash
+openssl pkcs8 -topk8 -nocrypt -in old-key.pem -out privkey.pem
+```
+
+For tests, a self-signed certificate for `localhost` is enough:
+
+```bash
+mkdir -p conf/tls
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=localhost \
+    -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+    -keyout conf/tls/privkey.pem -out conf/tls/fullchain.pem
+```
+
+The server checks the files when it starts and refuses to start, with a message naming the file, when one is
+missing or unreadable, is not PEM, or when the key does not belong to the certificate. An expired certificate is
+only logged as a warning. The log shows the certificate's subject and expiry at every start. The files are read
+once: after renewing a certificate, restart the server.
+
+| Property | Effect |
+| --- | --- |
+| `tls.rest.enabled=false` | Keeps plain HTTP on the REST port, for example when a proxy already serves the web console over HTTPS. The Flight port still uses TLS. |
+| `tls.clientCaFile=tls/client-ca.pem` | Mutual TLS on the Flight port: a client must also present a certificate signed by one of the CAs in this file, before any user name, password or token is checked. The REST port does not ask for client certificates. |
+
+Clients connect directly to the server:
+
+| Client | Connection |
+| --- | --- |
+| ADBC (Python) | `grpc+tls://opencanard.example.com:8815`. For a private or self-signed CA, pass its PEM in `db_kwargs={"adbc.flight.sql.client_option.tls_root_certs": pem}`. With mutual TLS, add `adbc.flight.sql.client_option.mtls_cert_chain` and `adbc.flight.sql.client_option.mtls_private_key` (PEM text). |
+| PyArrow Flight | `flight.FlightClient("grpc+tls://opencanard.example.com:8815", tls_root_certs=pem)`; with mutual TLS also `cert_chain=..., private_key=...`. |
+| Arrow Flight SQL JDBC | `jdbc:arrow-flight-sql://opencanard.example.com:8815/?useEncryption=true` (the JVM trust store by default; `tlsRootCerts=/path/ca.pem` for a private CA; `clientCertificate=` and `clientKey=` for mutual TLS). |
+| OpenCanard JDBC / DBeaver | `jdbc:opencanard://opencanard.example.com:8815/?useEncryption=true`, with the same `tlsRootCerts`, `clientCertificate` and `clientKey` options. |
+| `OpenCanardClient` (test client) | `--tls`, `--tls-root-certs ca.pem`, `--client-cert cert.pem --client-key key.pem`. |
+| Web console, REST API | `https://opencanard.example.com:8084/opencanard-console/` |
+
+In Docker, mount the certificate files into the configuration directory, for example
+`-v /etc/opencanard/tls:/opt/opencanard/conf/tls:ro` next to your `opencanard.properties` (see
+[Deployment](deployment.md#docker)). They must be readable by UID `10001`.
+
+The integration tests run every client above against native TLS and mutual TLS, and check that a missing file or
+a key that does not match the certificate stops the server.
+
+### Behind a reverse proxy
+
+A proxy is the other option, for example to share port 443 with other services or to reuse its certificate
+renewal. Keep `tls.enabled=false` and make OpenCanard listen only on the loopback interface:
 
 ```properties
 # conf/opencanard.properties: both ports only reachable from the proxy on the same host
@@ -295,7 +356,7 @@ Any proxy that forwards gRPC (HTTP/2 to the backend) works the same way for the 
 Traefik or HAProxy; Caddy's `reverse_proxy h2c://127.0.0.1:8815` does too. A proxy that only speaks HTTP/1.1 to
 the backend does not.
 
-Clients then connect with TLS to the proxy:
+Clients then connect with TLS to the proxy, with the options listed above:
 
 | Client | Connection |
 | --- | --- |
@@ -360,7 +421,8 @@ same `OPENCANARD_JWT_SECRET`.
 These are tracked here so they are not mistaken for features:
 
 1. Flight bearer tokens are kept in memory; they are not shared between servers and do not survive a restart.
-2. No native TLS on either port: use a reverse proxy, see [TLS](#tls) (#10).
+2. TLS is off by default, and the certificate files are read only at startup (a renewed certificate needs a
+   restart). See [TLS](#tls).
 3. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still  
 write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
 4. `POST /management/shutdown` only requires an authenticated user, not the `admin` role.

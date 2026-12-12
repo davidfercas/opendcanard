@@ -109,6 +109,19 @@ public class OpenCanardConnection implements Connection {
 				if (Boolean.parseBoolean(option("disableCertificateVerification", props, url))) {
 					builder.verifyServer(false);
 				}
+				// mutual TLS (server with tls.clientCaFile): the client's certificate and PKCS#8 key, both PEM
+				String clientCert = option("clientCertificate", props, url);
+				String clientKey = option("clientKey", props, url);
+				boolean hasCert = clientCert != null && !clientCert.isBlank();
+				boolean hasKey = clientKey != null && !clientKey.isBlank();
+				if (hasCert != hasKey) {
+					throw new SQLException("clientCertificate and clientKey must be set together");
+				}
+				if (hasCert) {
+					builder.clientCertificate(
+							new java.io.ByteArrayInputStream(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(clientCert))),
+							new java.io.ByteArrayInputStream(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(clientKey))));
+				}
 			}
 			FlightClient newClient = builder.build();
 			this.allocator = newAllocator;

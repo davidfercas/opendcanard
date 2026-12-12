@@ -47,6 +47,7 @@ import io.opencanard.flightsql.FlightSqlCommands;
 import io.opencanard.flightsql.OpenCanardFlightSqlProducer;
 import io.opencanard.auth.FlightAuthenticator;
 import io.opencanard.conf.Config;
+import io.opencanard.conf.TlsSettings;
 import io.opencanard.rest.RestApiServer;
 import io.opencanard.user.DatabaseRegistry;
 import io.opencanard.storage.SecretBox;
@@ -155,7 +156,21 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 
 	public OpenCanardServer(String host, int arrowPort, String metadataPath, String duckdbPath, BufferAllocator allocator)
 			throws Exception {
-		logger.error("****************************** " + metadataPath); 
+		logger.error("****************************** " + metadataPath);
+
+		// TLS first (#10): a wrong certificate or key stops the server before anything is created
+		TlsSettings tls = TlsSettings.load(Config::get, Paths.get(CONF_DIR));
+		if (tls.isEnabled()) {
+			logger.info("[tls] certificate {} (subject {}, valid until {}), key {}", tls.certFile(), tls.subject(),
+					tls.notAfter(), tls.keyFile());
+			logger.info("[tls] Flight port: TLS{}; REST port: {}",
+					tls.isClientAuthRequired() ? " with client certificates from " + tls.clientCaFile() : "",
+					tls.isRestEnabled() ? "HTTPS" : "plain HTTP (tls.rest.enabled=false)");
+			tls.warnings().forEach(w -> logger.warn("[tls] {}", w));
+		} else {
+			logger.warn("[tls] TLS is off: credentials and results travel in clear text on both ports. Set "
+					+ "tls.enabled=true or use a TLS reverse proxy, see docs/authentication.md#tls");
+		}
 
 		// metadataPath is the full path of the FILE: <metadata.dir>/metadata.duckdb
 		//Path metadataFile = Paths.get(metadataPath).toAbsolutePath().normalize();
@@ -190,16 +205,24 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		// answers 404), so a failure to install it is only logged; older installations that have it keep loading it.
 		loadArrowExtension(this.duckdb, "the main database");
 		loadArrowExtension(this.metadatadb, "the metadata database");
-		// Flight gRPC location
-		Location location = Location.forGrpcInsecure(host, arrowPort);
+		// Flight gRPC location: grpc+tls:// when tls.enabled=true, else plain grpc://
+		Location location = tls.isEnabled() ? Location.forGrpcTls(host, arrowPort)
+				: Location.forGrpcInsecure(host, arrowPort);
 
 		// Build server
 		this.allocator = allocator;
 		// Basic credentials (checked against opencanard_users), the Bearer token handed out after a Basic call, or
 		// the JWT of the REST login; anything else is UNAUTHENTICATED. See FlightAuthenticator.
-		this.server = FlightServer.builder(this.allocator, location, this)
-				.headerAuthenticator(new FlightAuthenticator(this.metadatadb))
-				.build();
+		FlightServer.Builder flightBuilder = FlightServer.builder(this.allocator, location, this)
+				.headerAuthenticator(new FlightAuthenticator(this.metadatadb));
+		if (tls.isEnabled()) {
+			flightBuilder.useTls(tls.certChainStream(), tls.keyStream());
+			if (tls.isClientAuthRequired()) {
+				// mutual TLS: the client must also present a certificate signed by one of these CAs
+				flightBuilder.useMTlsClientVerification(tls.clientCaStream());
+			}
+		}
+		this.server = flightBuilder.build();
 		//this.server = FlightServer.builder(this.allocator, location, this).headerAuthenticator(CallHeaderAuthenticator.NO_OP).build(); 
 		
 		// REST API (Javalin): all endpoints live in the io.opencanard.rest package
@@ -241,7 +264,8 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		this.flightSql = new OpenCanardFlightSqlProducer(this.userConnections, this.runningQueries, this.allocator,
 				serverVersion());
 		this.restApi = new RestApiServer(this.duckdb, this.metadatadb, userService, this.userConnections,
-				storageService, this.runningQueries, this.settings, restHost(),  Config.getInt("opencanard.rest.port"));
+				storageService, this.runningQueries, this.settings, restHost(),  Config.getInt("opencanard.rest.port"),
+				tls.isRestEnabled() ? tls : null);
 	}
 
 	/**
