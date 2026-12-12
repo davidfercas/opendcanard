@@ -46,6 +46,7 @@ public class RestApiServer implements AutoCloseable {
 				new UserExtensionsController(userConnections),
 				new SourcesController(userConnections),
 				new AccountController(userService, controller),
+				new TpchController(userConnections, runningQueries, settings),
 				new AuthMiddleware(controller));
 
 		this.app = Javalin.create(config -> {

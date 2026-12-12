@@ -55,6 +55,7 @@ duplicate can be deleted.
 | `query.timeout.seconds` | `0` (no limit) | Queries that run longer are cancelled. |
 | `query.max.per.user` | `0` (no limit) | Most queries one user may run at the same time. |
 | `query.max.total` | `0` (no limit) | Most queries all users together may run at the same time. |
+| `tpch.max.scale.factor` | `10` | Largest scale factor users may pick in **Options › TPCH Generator** (scale factor 1 is about 250 MB). `0` turns the generator off. |
 
 Logging is configured in `conf/log4j2.xml`. There are no TLS properties: TLS is provided by a reverse proxy,
 see [TLS](authentication.md#tls). Configuration files of earlier versions may still contain `tls.enabled`,
@@ -121,6 +122,7 @@ users in the web console (**Administration › DuckDB settings**) or with
 | `query_timeout_seconds` | each query (console, Arrow Flight, Flight SQL) | no limit |
 | `max_queries_per_user` | each user | no limit |
 | `max_queries_total` | the whole server | no limit |
+| `tpch_max_scale_factor` | each generation of Options › TPCH Generator | 10 |
 
 - **Where a value comes from**: the value set from the console (stored in the table `opencanard_settings` of the
   metadata database) wins; when there is none, the property of the same setting in `opencanard.properties` (table

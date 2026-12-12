@@ -217,6 +217,30 @@ away when you come back to it, and stops refreshing when another tab is shown or
   unload, so a loaded extension cannot be unticked). Admins install and remove extensions in
   **Administration › Install Extensions**.
 
+**TPCH Generator** fills one of your databases with the eight TPC-H tables (`customer`, `lineitem`, `nation`,
+`orders`, `part`, `partsupp`, `region`, `supplier`), using DuckDB's `CALL dbgen(...)`. The item is greyed out, with
+the reason underneath, unless:
+
+- an admin installed the `tpch` extension (**Administration › Install Extensions**), and you loaded it in
+  **Options › Load Extensions** (privilege `LOAD_EXTENSIONS`);
+- your account is not read-only (`READ_ONLY`);
+- you are not an admin: admins work on the metadata database, which is only for admin purposes;
+- an admin has not turned the generator off (maximum scale factor 0).
+
+The state is checked again every time you open the **Options** menu, so loading `tpch` enables it at once.
+
+The pop-up asks for:
+
+- **Target database**: one of your own DuckDB databases you can write to. External sources are not listed.
+- **Schema**: `tpch` by default; it is created if missing.
+- **Scale factor**: `0` creates the empty tables, `1` is about 250 MB on disk. The largest value is set by an admin in
+  **Administration › DuckDB settings** (*TPC-H — Max. scale factor*, 10 by default).
+
+`dbgen` does not clear tables that are already there. When the schema already has TPC-H tables, the pop-up lists them
+and **Generate** stays disabled until you tick **Replace existing tables**, which drops them first. The generation
+runs like a query: it shows in **Running queries**, **Kill** stops it, and the query timeout and other limits apply.
+When it ends, the pop-up shows the time it took and the rows of each table, and the structure tree is refreshed.
+
 **Preferences** opens a pop-up with two tabs:
 
 - **Change password**: your current password and the new one twice. The new one follows the rules of user creation
@@ -325,6 +349,8 @@ All calls need `Authorization: Bearer <token>` (or Basic credentials) and appear
 | Method and path | Purpose |
 |-----------------|---------|
 | `GET /api/session` | login, whether it is an admin, which database, `historySize` |
+| `GET /api/tpch` | TPCH Generator: `{"available", "reason", "maxScaleFactor", "defaultSchema", "tables", "databases": [{"name", "existing": {"<schema>": ["<table>", ...]}}]}` |
+| `POST /api/tpch` | generate: `{"catalog", "schema", "scaleFactor", "replace", "queryId"}`; answers `{"catalog", "schema", "scaleFactor", "elapsedMs", "tables": [{"name", "rows"}]}`, `403` with the reason when not available, `409` with `existing` when TPC-H tables are there and `replace` is not set |
 | `PUT /api/me/password` | change your password: `{"currentPassword", "newPassword"}`; answers `{"token"}`, the new token for this session |
 | `GET /api/catalog` | databases, schemas, tables, views, indexes |
 | `GET /api/columns?catalog=&schema=&table=` | columns of a table or view |
