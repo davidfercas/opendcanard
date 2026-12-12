@@ -198,7 +198,7 @@ Connection failures are always reported, even with debug off: the full cause cha
 the `SQLException` message. This matters for `Could not initialize class ...` errors, because the JVM only
 reports the real cause the first time; the driver keeps that first failure and repeats it in later errors.
 
-`OpenCanardJdbcClient` is a test client: `java -cp <driver jar> io.opencanard.driver.jdbc.OpenCanardJdbcClient [url] [user] [password] [sql]`.
+`OpenCanardJdbcClient` is a test client: `java -cp <driver jar> io.opencanard.driver.jdbc.OpenCanardJdbcClient <url> <user> <password> <sql>` (all four are required).
 
 #### DBeaver
 
