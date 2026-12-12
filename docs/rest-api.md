@@ -1,7 +1,7 @@
 # REST API
 
 OpenCanard ships a small REST API for health checks and administration. It listens on
-`opencanard.rest.port` (default `8084`) over plain HTTP — see
+`opencanard.rest.port` (default `8084`), over HTTPS when `tls.enabled=true` and plain HTTP otherwise — see
 [Authentication and security](authentication.md#tls).
 
 The API is documented with OpenAPI. The server registers the Javalin OpenAPI and Swagger plugins, so

@@ -3,8 +3,9 @@
 Two ways to run OpenCanard as a long-lived service: a systemd service on Red Hat family distributions,
 or a Docker container.
 
-> OpenCanard has **no native TLS**. Do not publish ports `8815` and `8084` to networks you do not trust:
-> put a TLS-terminating reverse proxy in front of them, see [TLS](authentication.md#tls).
+> TLS is **off by default**. Before publishing ports `8815` and `8084` to networks you do not trust, set
+> `tls.enabled=true` with a certificate, or put a TLS-terminating reverse proxy in front of them, see
+> [TLS](authentication.md#tls).
 
 Both need the admin credentials in `OPENCANARD_ADMIN_USER` and `OPENCANARD_ADMIN_PASSWORD`: the server
 refuses to start without them, and uses them to create the first admin when the metadata database does not
@@ -97,7 +98,8 @@ docker run -d --name opencanard \
 | Storage key | Generated in `/opt/opencanard/metadata/storage.key`, so the `opencanard-metadata` volume keeps it. To keep it elsewhere, pass `-e OPENCANARD_STORAGE_KEY=<passphrase>`. See [Configuration](configuration.md#storage-encryption-key). |
 | JWT signing key | Generated in `/opt/opencanard/metadata/jwt.key`, so the `opencanard-metadata` volume keeps it and tokens survive a new container. To set it yourself, pass `-e OPENCANARD_JWT_SECRET=<at least 32 bytes>`. See [JWT signing key](authentication.md#jwt-signing-key). |
 | Configuration | The defaults are baked into the image. To change them, bind-mount a directory containing `opencanard.properties` and `log4j2.xml` over `/opt/opencanard/conf`. Copy both files from `opencanard-server/src/conf/` first, because a mounted directory replaces the defaults. |
-| Health | The image has a `HEALTHCHECK` that calls `GET /health` on port `8084`. If you change `opencanard.rest.port`, override it. |
+| TLS | Mount the certificate and key, for example `-v /etc/opencanard/tls:/opt/opencanard/conf/tls:ro`, readable by UID `10001`, and set `tls.*` in the mounted `opencanard.properties`. See [TLS](authentication.md#tls). |
+| Health | The image has a `HEALTHCHECK` that calls `GET /health` on port `8084`, over HTTPS when TLS is on (without checking the certificate) and over HTTP otherwise. If you change `opencanard.rest.port`, override it. |
 
 Notes:
 
