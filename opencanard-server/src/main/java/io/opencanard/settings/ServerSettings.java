@@ -39,7 +39,9 @@ import org.duckdb.DuckDBConnection;
  * each limit applies to each user separately (admins share the metadata database). {@link #applyTo} runs them when a
  * database is opened and again on every open database when they change;</li>
  * <li><b>Queries</b> ({@code query_timeout_seconds}, {@code max_queries_per_user}, {@code max_queries_total}):
- * enforced by {@link io.opencanard.query.RunningQueries} for the web console, Arrow Flight and Arrow Flight SQL.</li>
+ * enforced by {@link io.opencanard.query.RunningQueries} for the web console, Arrow Flight and Arrow Flight SQL;</li>
+ * <li><b>TPC-H</b> ({@code tpch_max_scale_factor}): the largest scale factor of Options › TPCH Generator (#49), read
+ * by {@link io.opencanard.rest.TpchController}.</li>
  * </ul>
  * Where a value comes from, first match wins: the table {@code opencanard_settings} of the metadata database (set from
  * the console), the property {@code <definition.property>} of {@code opencanard.properties}, otherwise the built-in
@@ -82,6 +84,9 @@ public class ServerSettings {
 	public static final String QUERY_TIMEOUT_SECONDS = "query_timeout_seconds";
 	public static final String MAX_QUERIES_PER_USER = "max_queries_per_user";
 	public static final String MAX_QUERIES_TOTAL = "max_queries_total";
+	public static final String TPCH_MAX_SCALE_FACTOR = "tpch_max_scale_factor";
+	/** The largest TPC-H scale factor when {@link #TPCH_MAX_SCALE_FACTOR} is not set (sf 10 is about 2.5 GB). */
+	public static final long DEFAULT_TPCH_MAX_SCALE_FACTOR = 10;
 
 	public static final List<Definition> ALL = List.of(
 			new Definition(MEMORY_LIMIT, "DuckDB", "Memory limit",
@@ -109,7 +114,12 @@ public class ServerSettings {
 					Kind.INTEGER, false, "query.max.per.user", 0, 100_000, "no limit"),
 			new Definition(MAX_QUERIES_TOTAL, "Queries", "Max. running queries in total",
 					"Queries of all users together. 0 means no limit.",
-					Kind.INTEGER, false, "query.max.total", 0, 1_000_000, "no limit"));
+					Kind.INTEGER, false, "query.max.total", 0, 1_000_000, "no limit"),
+			new Definition(TPCH_MAX_SCALE_FACTOR, "TPC-H", "Max. scale factor",
+					"Largest scale factor users may pick in Options › TPCH Generator (#49). Scale factor 1 is about "
+							+ "250 MB on disk, 10 about 2.5 GB. 0 turns the generator off for everyone.",
+					Kind.INTEGER, false, "tpch.max.scale.factor", 0, 100_000,
+					Long.toString(DEFAULT_TPCH_MAX_SCALE_FACTOR)));
 
 	/** Sizes DuckDB accepts: a number, an optional unit or a percentage. Nothing that could close the quote. */
 	private static final Pattern SIZE = Pattern.compile("-?[0-9]+(\\.[0-9]+)?\\s*([A-Za-z]{1,5}|%)?");
@@ -226,6 +236,12 @@ public class ServerSettings {
 	public QueryLimits queryLimits() {
 		return new QueryLimits(longValue(QUERY_TIMEOUT_SECONDS), longValue(MAX_QUERIES_PER_USER),
 				longValue(MAX_QUERIES_TOTAL));
+	}
+
+	/** The largest scale factor of the TPCH Generator; 0 when it is turned off. */
+	public long tpchMaxScaleFactor() {
+		String v = effective(TPCH_MAX_SCALE_FACTOR);
+		return v.isEmpty() ? DEFAULT_TPCH_MAX_SCALE_FACTOR : Long.parseLong(v);
 	}
 
 	private long longValue(String name) {

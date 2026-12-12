@@ -18,11 +18,13 @@ public class RestRoutes {
 	private final UserExtensionsController userExtensions;
 	private final SourcesController sources;
 	private final AccountController account;
+	private final TpchController tpch;
 
 	public RestRoutes(OpenCanardApiController controller, ConsoleController console, StorageController storages,
 			AdminController admin, SettingsController settings, ExtensionsController extensions,
 			UserExtensionsController userExtensions, SourcesController sources, AccountController account,
-			AuthMiddleware authMiddleware) {
+			TpchController tpch, AuthMiddleware authMiddleware) {
+		this.tpch = tpch;
 		this.account = account;
 		this.sources = sources;
 		this.extensions = extensions;
@@ -81,6 +83,8 @@ public class RestRoutes {
 		});
 		routes.get("/api/session", console::session);
 		routes.put("/api/me/password", account::changePassword);
+		routes.get("/api/tpch", tpch::status);
+		routes.post("/api/tpch", tpch::generate);
 		routes.get("/api/extensions", userExtensions::list);
 		routes.put("/api/extensions/{name}", userExtensions::enable);
 		routes.delete("/api/extensions/{name}", userExtensions::disable);

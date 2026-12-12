@@ -14,6 +14,11 @@ before 1.0.0, a minor version may break compatibility.
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.
+- **Options › TPCH Generator** (#49): fills one of the user's own databases with the TPC-H tables (`CALL dbgen`),
+  in the schema `tpch` by default. Enabled only when the `tpch` extension is loaded for the user and the user is
+  neither read-only nor an admin (the metadata database is only for admin purposes). New setting
+  `tpch_max_scale_factor` (`tpch.max.scale.factor`, default 10; 0 turns the generator off). API: `GET` and
+  `POST /api/tpch`.
 
 ## [0.1.0] - 2026-12-11
 

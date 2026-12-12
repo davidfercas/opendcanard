@@ -37,6 +37,7 @@
 	<symbol id="i-options" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.3"/></symbol>
 	<symbol id="i-terminal" viewBox="0 0 16 16"><rect x="1.8" y="2.8" width="12.4" height="10.4" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 6.2 6.6 8l-2.1 1.8M8 10.2h3.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 	<symbol id="i-user" viewBox="0 0 16 16"><circle cx="8" cy="5.5" r="2.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.8 13.5c.6-2.6 2.7-4 5.2-4s4.6 1.4 5.2 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+	<symbol id="i-factory" viewBox="0 0 16 16"><path d="M2 13.5V7l3.5 2V7L9 9V4.5h2.5V13.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M1.5 13.5h13" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
 	<symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.8v10.4A5.2 5.2 0 0 0 8 2.8z" fill="currentColor"/></symbol>
 </svg>
 
@@ -66,6 +67,8 @@
 				<button id="optLoadExt" class="admin-item" type="button" role="menuitem"><svg class="ico"><use href="#i-plug"/></svg>Load Extensions</button>
 				<button id="optShell" class="admin-item" type="button" role="menuitem" title="Open a new query tab"><svg class="ico"><use href="#i-terminal"/></svg>Shell</button>
 				<button id="optQueries" class="admin-item" type="button" role="menuitem" title="See the queries that are running and stop them"><svg class="ico"><use href="#i-activity"/></svg>Running queries</button>
+				<button id="optTpch" class="admin-item" type="button" role="menuitem" aria-disabled="true" aria-describedby="optTpchNote"><svg class="ico"><use href="#i-factory"/></svg>TPCH Generator</button>
+				<p id="optTpchNote" class="menu-note">Checking…</p>
 				<button id="optPreferences" class="admin-item" type="button" role="menuitem" title="Change your password and the look of the console"><svg class="ico"><use href="#i-user"/></svg>Preferences</button>
 			</div>
 		</div>
@@ -556,6 +559,40 @@
 			</div>
 		</div>
 	</div>
+</dialog>
+
+<!-- Options: TPCH Generator (#49). CALL dbgen in one of the user's own databases -->
+<dialog id="tpchDialog" class="dialog small" aria-labelledby="tpchTitle">
+	<form id="tpchForm" novalidate autocomplete="off">
+		<h2 id="tpchTitle">TPCH Generator</h2>
+		<p class="dialog-note">Creates the eight TPC-H tables (customer, lineitem, nation, orders, part, partsupp, region, supplier) with DuckDB's <code>dbgen</code>.</p>
+		<div class="fields">
+			<div class="field span2">
+				<label for="tpchDb">Target database</label>
+				<select id="tpchDb" required></select>
+			</div>
+			<div class="field">
+				<label for="tpchSchema">Schema</label>
+				<input id="tpchSchema" maxlength="63" spellcheck="false" value="tpch" required>
+			</div>
+			<div class="field">
+				<label for="tpchSf">Scale factor</label>
+				<input id="tpchSf" type="number" min="0" step="0.01" value="0.1" inputmode="decimal" required>
+			</div>
+			<span id="tpchSize" class="help span2"></span>
+		</div>
+		<div id="tpchExisting" class="tpch-existing" hidden>
+			<p id="tpchExistingText"></p>
+			<label><input id="tpchReplace" type="checkbox"> Replace existing tables</label>
+		</div>
+		<p id="tpchError" class="form-error" role="alert" hidden></p>
+		<div id="tpchResult" class="test-result ok" role="status" hidden></div>
+		<div class="dialog-actions">
+			<button type="button" class="btn" id="tpchClose">Close</button>
+			<button type="button" class="btn kill" id="tpchKill" hidden><svg class="ico"><use href="#i-stop"/></svg>Kill</button>
+			<button type="submit" class="run" id="tpchGenerate"><svg class="ico"><use href="#i-play"/></svg>Generate</button>
+		</div>
+	</form>
 </dialog>
 
 <!-- Administration: reset the password of a user (#45) -->

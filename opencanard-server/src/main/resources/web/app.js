@@ -127,7 +127,7 @@
 		state.bucket = {};
 		state.s3open = new Set();
 		firstLoad = true;
-		['storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog', 'prefsDialog', 'resetPasswordDialog'].forEach(function (id) {
+		['storageDialog', 'removeDialog', 'deleteUserDialog', 'userRolesDialog', 'deleteRoleDialog', 'privilegesDialog', 'sourceDialog', 'prefsDialog', 'resetPasswordDialog', 'tpchDialog'].forEach(function (id) {
 			var d = $(id);
 			if (d && d.open) d.close();
 		});
@@ -144,6 +144,10 @@
 		$('rolesList').textContent = '';
 		state.users = [];
 		state.roles = [];
+		tpch.status = null;
+		tpch.running = false;
+		tpch.queryId = null;
+		renderTpchItem();
 	}
 
 	function showLogin(message) {
@@ -201,6 +205,7 @@
 			$('addStorageBtn').hidden = !state.manageSources;
 			$('sql').focus();
 			loadStorages();
+			refreshTpch();
 			return loadCatalog(true);
 		});
 	}
@@ -1562,6 +1567,7 @@
 
 	function openMenu(m) {
 		closeMenus();
+		if (m.list === 'optionsList') refreshTpch();
 		$(m.list).hidden = false;
 		$(m.btn).setAttribute('aria-expanded', 'true');
 		var first = $(m.list).querySelector('.admin-item');
@@ -2179,6 +2185,167 @@
 		}, function (e) {
 			showFormError('deleteUserError', adminError(e));
 			confirm.disabled = false;
+		});
+	});
+
+	// ----- Options › TPCH Generator (#49) -----
+
+	var tpchDialog = $('tpchDialog');
+	var tpch = { status: null, running: false, queryId: null, checking: null };
+
+	/** Asks the server whether the generator is available (tpch loaded, not read-only, not an admin) and why not. */
+	function refreshTpch() {
+		if (!state.session) return Promise.resolve();
+		if (tpch.checking) return tpch.checking;
+		var epoch = state.epoch;
+		tpch.checking = api('/api/tpch').then(function (status) {
+			if (epoch !== state.epoch) return;
+			tpch.status = status;
+			renderTpchItem();
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			tpch.status = { available: false, reason: e.message, databases: [] };
+			renderTpchItem();
+		}).then(function () { tpch.checking = null; });
+		return tpch.checking;
+	}
+
+	function renderTpchItem() {
+		var st = tpch.status;
+		var on = !!(st && st.available);
+		var item = $('optTpch');
+		item.setAttribute('aria-disabled', on ? 'false' : 'true');
+		item.title = on ? 'Fill one of your databases with TPC-H tables' : (st && st.reason) || '';
+		$('optTpchNote').textContent = on ? '' : (st ? st.reason || 'Not available' : 'Checking…');
+	}
+
+	$('optTpch').addEventListener('click', function () {
+		if ($('optTpch').getAttribute('aria-disabled') === 'true') return;   // the note under it says why
+		closeMenus();
+		openTpch();
+	});
+
+	function openTpch() {
+		var st = tpch.status;
+		showFormError('tpchError', '');
+		if (!tpch.running) {
+			$('tpchResult').hidden = true;
+			$('tpchResult').textContent = '';
+			$('tpchReplace').checked = false;
+		}
+		var select = $('tpchDb');
+		var keep = select.value;
+		select.textContent = '';
+		(st.databases || []).forEach(function (db) {
+			select.appendChild(el('option', { value: db.name, text: db.name }));
+		});
+		if (keep && (st.databases || []).some(function (db) { return db.name === keep; })) select.value = keep;
+		if (!$('tpchSchema').value.trim()) $('tpchSchema').value = st.defaultSchema || 'tpch';
+		$('tpchSf').max = String(st.maxScaleFactor);
+		renderTpchForm();
+		tpchDialog.showModal();
+		(tpch.running ? $('tpchKill') : $('tpchDb')).focus();
+	}
+
+	/** About 250 MB on disk per unit of scale factor. */
+	function tpchSize(sf) {
+		var mb = sf * 250;
+		if (mb < 1) return 'less than 1 MB';
+		if (mb < 1000) return '≈ ' + Math.round(mb) + ' MB';
+		return '≈ ' + (mb / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' GB';
+	}
+
+	function renderTpchForm() {
+		var st = tpch.status || {};
+		var raw = $('tpchSf').value.trim();
+		var sf = Number(raw);
+		var max = st.maxScaleFactor;
+		var size;
+		if (raw === '' || isNaN(sf) || sf < 0) size = 'A number: 0 creates the empty tables, 1 is about 250 MB.';
+		else if (sf === 0) size = 'Empty tables only.';
+		else size = tpchSize(sf) + ' on disk.';
+		$('tpchSize').textContent = size + ' At most ' + max + ' (set by an admin).';
+
+		var db = null;
+		(st.databases || []).forEach(function (d) { if (d.name === $('tpchDb').value) db = d; });
+		var schema = $('tpchSchema').value.trim();
+		var existing = db && db.existing && db.existing[schema] ? db.existing[schema] : [];
+		$('tpchExisting').hidden = existing.length === 0;
+		$('tpchExistingText').textContent = existing.length
+			? 'TPC-H tables are already in ' + db.name + '.' + schema + ': ' + existing.join(', ') + '. dbgen does not clear them.'
+			: '';
+
+		var busy = tpch.running;
+		['tpchDb', 'tpchSchema', 'tpchSf', 'tpchReplace'].forEach(function (id) { $(id).disabled = busy; });
+		$('tpchGenerate').disabled = busy || (existing.length > 0 && !$('tpchReplace').checked);
+		$('tpchGenerate').lastChild.textContent = busy ? 'Generating…' : 'Generate';
+		$('tpchKill').hidden = !busy;
+	}
+
+	['tpchDb', 'tpchSchema', 'tpchSf', 'tpchReplace'].forEach(function (id) {
+		$(id).addEventListener('input', renderTpchForm);
+		$(id).addEventListener('change', renderTpchForm);
+	});
+	$('tpchClose').addEventListener('click', function () { tpchDialog.close(); });
+
+	$('tpchKill').addEventListener('click', function () {
+		if (!tpch.running || !tpch.queryId) return;
+		$('tpchKill').disabled = true;
+		killQuery(tpch.queryId).catch(function () { /* it finished meanwhile */ }).then(function () { $('tpchKill').disabled = false; });
+	});
+
+	$('tpchForm').addEventListener('submit', function (event) {
+		event.preventDefault();
+		if (tpch.running) return;
+		showFormError('tpchError', '');
+		$('tpchResult').hidden = true;
+		var st = tpch.status || {};
+		var catalog = $('tpchDb').value;
+		var schema = $('tpchSchema').value.trim() || st.defaultSchema || 'tpch';
+		var raw = $('tpchSf').value.trim();
+		var sf = Number(raw);
+		if (!catalog) { showFormError('tpchError', 'Choose the database to fill.'); return; }
+		if (!/^[A-Za-z_][A-Za-z0-9_]{0,62}$/.test(schema)) {
+			showFormError('tpchError', 'The schema may only have letters, digits and _, and must not start with a digit.');
+			$('tpchSchema').focus();
+			return;
+		}
+		if (raw === '' || isNaN(sf) || sf < 0 || sf > st.maxScaleFactor) {
+			showFormError('tpchError', 'Type a scale factor between 0 and ' + st.maxScaleFactor + '.');
+			$('tpchSf').focus();
+			return;
+		}
+		var epoch = state.epoch;
+		tpch.running = true;
+		tpch.queryId = newQueryId();
+		renderTpchForm();
+		var started = Date.now();
+		var body = { catalog: catalog, schema: schema, scaleFactor: raw, replace: $('tpchReplace').checked, queryId: tpch.queryId };
+		api('/api/tpch', { method: 'POST', body: body }).then(function (done) {
+			if (epoch !== state.epoch) return;
+			var box = $('tpchResult');
+			box.textContent = '';
+			var secs = ((done.elapsedMs != null ? done.elapsedMs : Date.now() - started) / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 });
+			box.appendChild(el('p', { text: 'Generated scale factor ' + done.scaleFactor + ' in ' + done.catalog + '.' + done.schema + ' in ' + secs + ' s.' }));
+			var list = el('ul', { class: 'tpch-rows' });
+			(done.tables || []).forEach(function (t) {
+				list.appendChild(el('li', {}, [document.createTextNode(t.name + ' '), el('span', { text: Number(t.rows).toLocaleString('en-US') + ' rows' })]));
+			});
+			box.appendChild(list);
+			box.hidden = false;
+			$('tpchReplace').checked = false;
+		}, function (e) {
+			if (epoch !== state.epoch) return;
+			var message = e.data && e.data.cancelled ? 'The generation was cancelled.' : e.message;
+			if (e.status === 403) message = 'Not available: ' + e.message;
+			showFormError('tpchError', message);
+		}).then(function () {
+			if (epoch !== state.epoch) return;
+			tpch.running = false;
+			tpch.queryId = null;
+			// the tables are new or changed: the structure tree and the existing tables of the pop-up
+			loadCatalog();
+			return refreshTpch().then(function () { renderTpchForm(); });
 		});
 	});
 
@@ -2808,7 +2975,8 @@
 
 	var SETTING_GROUPS = {
 		DuckDB: 'DuckDB — each database',
-		Queries: 'Queries — every user'
+		Queries: 'Queries — every user',
+		'TPC-H': 'TPC-H — Options › TPCH Generator'
 	};
 
 	function settingHelp(s) {
@@ -2917,7 +3085,7 @@
 		});
 	});
 
-	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog, resetPasswordDialog, prefsDialog].forEach(function (d) {
+	[deleteUserDialog, userRolesDialog, deleteRoleDialog, privilegesDialog, resetPasswordDialog, prefsDialog, tpchDialog].forEach(function (d) {
 		d.addEventListener('mousedown', function (event) { if (event.target === d) d.close(); });
 	});
 

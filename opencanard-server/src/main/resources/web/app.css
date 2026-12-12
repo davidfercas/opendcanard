@@ -435,3 +435,15 @@ table.grid.queries { width: 100%; table-layout: fixed; }
 .theme-swatch.dark::before { background: #08121f; }
 .theme-swatch.system { background: linear-gradient(135deg, #f4f6f8 50%, #121b26 50%); color: #8b98a8; }
 .theme-swatch.system::before { background: #0f2239; }
+
+/* Options › TPCH Generator (#49) */
+.admin-item[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.admin-item[aria-disabled="true"]:hover { background: transparent; }
+.menu-note { margin: -4px 0 4px; padding: 0 14px 4px 36px; font-size: 11.5px; line-height: 1.35; color: var(--muted); max-width: 260px; }
+.menu-note:empty { display: none; }
+.tpch-existing { margin: 14px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid var(--duck); border-radius: 4px; background: var(--panel-alt); font-size: 13px; }
+.tpch-existing p { margin: 0 0 6px; }
+.tpch-existing label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.tpch-rows { margin: 6px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 16px; font: 12px var(--mono); }
+.tpch-rows span { color: var(--muted); }
+#tpchForm .help.span2 { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
