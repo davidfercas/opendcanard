@@ -33,7 +33,9 @@ RUN apt-get update \
 FROM eclipse-temurin:17-jre
 
 # curl: the HEALTHCHECK below speaks HTTPS when tls.enabled=true
+# upgrade: security fixes published after the base image was built (the Trivy scan in CI checks this)
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 

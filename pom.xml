@@ -36,6 +36,14 @@
 	<!-- Versions shared by the modules. Modules declare dependencies without a version. -->
 	<dependencyManagement>
 		<dependencies>
+			<!-- Jackson: one version for every module (Javalin, Swagger and the server pull in different ones) -->
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>2.23.0</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
 			<!-- Apache Arrow -->
 			<dependency>
 				<groupId>org.apache.arrow</groupId>
@@ -97,7 +105,7 @@
 			<dependency>
 				<groupId>org.springframework.security</groupId>
 				<artifactId>spring-security-crypto</artifactId>
-				<version>6.2.0</version>
+				<version>7.2.1</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>

@@ -35,6 +35,12 @@ before 1.0.0, a minor version may break compatibility.
   known vulnerabilities, failing on HIGH or CRITICAL; CodeQL scans the Java and Python code. Results appear in the
   repository's Security tab. Each release also publishes a CycloneDX SBOM.
 - The Python clients for the integration tests are pinned in `integration-tests/flight-sql/requirements.txt`.
+- Dependency updates: Apache Arrow 20.0.0, Log4j 2.26.1, Javalin 7.3.0, DuckDB JDBC 2.0.1.0, Spring Security Crypto
+  7.2.1 (fixes CVE-2025-22228) and Jackson 2.23.0 for every module through the Jackson BOM (databind was 2.17.0,
+  with several HIGH advisories). The Docker image installs the latest Ubuntu security updates at build time.
+  **Upgrade note:** an `OPENCANARD_ADMIN_PASSWORD` over 72 bytes now stops the first start with a clear error
+  (BCrypt used to cut it to 72 bytes without saying so). A Flight login with a password over 72 bytes is refused
+  as a wrong password.
 
 ## [0.1.0] - 2026-12-11
 

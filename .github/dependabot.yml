@@ -16,6 +16,8 @@ updates:
         patterns: ["io.javalin:*", "io.javalin.community.openapi:*"]
       swagger:
         patterns: ["io.swagger.core.v3:*"]
+      jackson:
+        patterns: ["com.fasterxml.jackson*"]
       maven-plugins:
         patterns: ["org.apache.maven.plugins:*", "org.cyclonedx:*"]
 
