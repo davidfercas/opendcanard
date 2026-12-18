@@ -5,7 +5,7 @@
 #
 # Needs: `mvn package` done, Java 17+, Python 3 with
 #   pip install adbc-driver-flightsql adbc-driver-manager pyarrow pytest
-# and, for the TLS reverse-proxy test (skipped when missing), nginx and openssl.
+# and, for the TLS tests (skipped when missing), nginx and openssl (the native TLS test #10 needs only openssl).
 # Ports 8815 (Flight) and 8084 (REST) must be free.
 set -euo pipefail
 
@@ -222,6 +222,181 @@ PY
 	echo "$OUT"
 	grep -q 4343 <<<"$OUT"
 	echo "TLS checks passed"
+fi
+
+echo "== Native TLS on both ports (#10)"
+if ! command -v openssl >/dev/null 2>&1; then
+	if [ "${OC_REQUIRE_TLS_TEST:-0}" = 1 ]; then
+		echo "openssl is required for the native TLS test" >&2
+		exit 1
+	fi
+	echo "openssl not installed: native TLS test skipped"
+else
+	# stop nginx from the previous test (it would proxy plain gRPC to a port that now speaks TLS)
+	if [ -n "${NG:-}" ]; then nginx -p "$NG" -c "$NG/nginx.conf" -s stop 2>/dev/null || true; fi
+	trap cleanup EXIT
+
+	TLS="$SERVER/conf/tls"
+	mkdir -p "$TLS"
+	# server certificate, and a private CA with one client certificate for mutual TLS
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
+		-addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
+		-keyout "$TLS/server-key.pem" -out "$TLS/server-cert.pem" 2>/dev/null
+	openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=opencanard-test-ca \
+		-keyout "$TLS/ca-key.pem" -out "$TLS/ca.pem" 2>/dev/null
+	openssl req -newkey rsa:2048 -nodes -subj /CN=alice -keyout "$TLS/client-key.pem" -out "$TLS/client.csr" 2>/dev/null
+	openssl x509 -req -in "$TLS/client.csr" -CA "$TLS/ca.pem" -CAkey "$TLS/ca-key.pem" -CAcreateserial -days 2 \
+		-out "$TLS/client-cert.pem" 2>/dev/null
+	PROPS="$SERVER/conf/opencanard.properties"
+	cp "$PROPS" "$PROPS.plain"
+
+	stop_server() {
+		kill "$SERVER_PID" 2>/dev/null || true
+		wait "$SERVER_PID" 2>/dev/null || true
+		for _ in $(seq 1 30); do # both ports free again
+			if ! (exec 3<>/dev/tcp/127.0.0.1/8084) 2>/dev/null && ! (exec 3<>/dev/tcp/127.0.0.1/8815) 2>/dev/null; then
+				return
+			fi
+			sleep 1
+		done
+	}
+	start_server() { # start_server <extra properties...>
+		cp "$PROPS.plain" "$PROPS"
+		printf '%s\n' "$@" >>"$PROPS"
+		"$SERVER/bin/start.sh" >"$SERVER/logs/stdout.log" 2>&1 &
+		SERVER_PID=$!
+	}
+	wait_https() {
+		for _ in $(seq 1 90); do
+			if curl -sf --cacert "$TLS/server-cert.pem" -o /dev/null -X POST https://localhost:8084/api/login \
+				"${JSON[@]}" -d '{"username":"alice","password":"alice-pw"}'; then
+				return
+			fi
+			if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+				echo "The server stopped while starting with TLS:" >&2
+				tail -50 "$SERVER/logs/stdout.log" >&2
+				exit 1
+			fi
+			sleep 1
+		done
+		echo "The server did not answer over HTTPS" >&2
+		tail -50 "$SERVER/logs/stdout.log" >&2
+		exit 1
+	}
+
+	# --- a TLS setting that cannot work stops the server at startup, with a clear message
+	stop_server
+	start_server tls.enabled=true tls.certFile=tls/missing.pem tls.keyFile=tls/server-key.pem
+	for _ in $(seq 1 60); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 1; done
+	if kill -0 "$SERVER_PID" 2>/dev/null; then
+		echo "The server started although tls.certFile does not exist" >&2
+		exit 1
+	fi
+	grep -q "tls.certFile: file not found" "$SERVER/logs/stdout.log" "$SERVER"/logs/*.log
+	start_server tls.enabled=true tls.certFile=tls/ca.pem tls.keyFile=tls/server-key.pem
+	for _ in $(seq 1 60); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 1; done
+	if kill -0 "$SERVER_PID" 2>/dev/null; then
+		echo "The server started with a key that does not match its certificate" >&2
+		exit 1
+	fi
+	grep -q "does not belong to the first certificate" "$SERVER/logs/stdout.log" "$SERVER"/logs/*.log
+	echo "Invalid TLS settings stop the server: ok"
+
+	# --- TLS on both ports, relative paths (resolved against conf/)
+	start_server tls.enabled=true tls.certFile=tls/server-cert.pem tls.keyFile=tls/server-key.pem
+	wait_https
+
+	# REST API and console over HTTPS; plain HTTP on the same port does not work any more
+	curl -sf --cacert "$TLS/server-cert.pem" -o /dev/null https://localhost:8084/opencanard-console/
+	curl -sf --cacert "$TLS/server-cert.pem" -o /dev/null https://localhost:8084/health
+	test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:8084/api/login "${JSON[@]}" \
+		-d '{"username":"alice","password":"alice-pw"}' || true)" != 200
+	# an untrusted certificate is refused by curl
+	if curl -sf -o /dev/null https://localhost:8084/health 2>/dev/null; then
+		echo "curl accepted the self-signed certificate without --cacert" >&2
+		exit 1
+	fi
+
+	# ADBC directly on the Flight port with grpc+tls://; plain grpc:// must fail
+	OC_TLS_CERT="$TLS/server-cert.pem" python3 - <<'PY'
+import os
+import adbc_driver_flightsql.dbapi as flight_sql
+pem = open(os.environ["OC_TLS_CERT"]).read()
+creds = {"username": "alice", "password": "alice-pw"}
+with flight_sql.connect("grpc+tls://localhost:8815", autocommit=True,
+                        db_kwargs={**creds, "adbc.flight.sql.client_option.tls_root_certs": pem}) as conn:
+    with conn.cursor() as cur:
+        cur.execute("SELECT 8815 AS native_tls")
+        assert cur.fetch_arrow_table().column("native_tls").to_pylist() == [8815]
+for uri, kwargs in (("grpc://localhost:8815", {}), ("grpc+tls://localhost:8815", {})):
+    try:
+        with flight_sql.connect(uri, autocommit=True, db_kwargs={**creds, **kwargs}) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        raise SystemExit(f"{uri} without the CA was accepted")
+    except SystemExit:
+        raise
+    except Exception:
+        pass
+print("ADBC with native TLS: ok")
+PY
+
+	# Arrow Flight SQL JDBC driver, OpenCanard JDBC driver and the OpenCanardClient test client
+	OUT="$(java --add-opens=java.base/java.nio=ALL-UNNAMED -cp "$DRIVER_JAR" io.opencanard.driver.jdbc.OpenCanardJdbcClient \
+		"jdbc:opencanard://localhost:8815/?useEncryption=true&tlsRootCerts=$TLS/server-cert.pem" alice alice-pw \
+		"SELECT 4444 AS native_tls" 2>&1)"
+	echo "$OUT"
+	grep -q 4444 <<<"$OUT"
+	OUT="$(java --add-opens=java.base/java.nio=ALL-UNNAMED -cp "$SERVER/lib/*:$SERVER/lib/external/*" \
+		io.opencanard.client.OpenCanardClient --tls-root-certs "$TLS/server-cert.pem" \
+		basic alice alice-pw "SELECT 4545 AS native_tls" 2>&1)"
+	echo "$OUT"
+	grep -q 4545 <<<"$OUT"
+	echo "Native TLS checks passed"
+
+	# --- mutual TLS on the Flight port: a client certificate signed by tls.clientCaFile is required
+	stop_server
+	start_server tls.enabled=true tls.certFile=tls/server-cert.pem tls.keyFile=tls/server-key.pem \
+		tls.clientCaFile=tls/ca.pem
+	wait_https # the REST port does not ask for a client certificate
+
+	OC_TLS="$TLS" python3 - <<'PY'
+import os
+import adbc_driver_flightsql.dbapi as flight_sql
+d = os.environ["OC_TLS"]
+read = lambda f: open(os.path.join(d, f)).read()
+base = {"username": "alice", "password": "alice-pw",
+        "adbc.flight.sql.client_option.tls_root_certs": read("server-cert.pem")}
+mtls = {**base, "adbc.flight.sql.client_option.mtls_cert_chain": read("client-cert.pem"),
+        "adbc.flight.sql.client_option.mtls_private_key": read("client-key.pem")}
+with flight_sql.connect("grpc+tls://localhost:8815", autocommit=True, db_kwargs=mtls) as conn:
+    with conn.cursor() as cur:
+        cur.execute("SELECT 8817 AS mtls")
+        assert cur.fetch_arrow_table().column("mtls").to_pylist() == [8817]
+try:
+    with flight_sql.connect("grpc+tls://localhost:8815", autocommit=True, db_kwargs=base) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1")
+    raise SystemExit("a client without a certificate was accepted")
+except SystemExit:
+    raise
+except Exception:
+    pass
+print("ADBC with mutual TLS: ok")
+PY
+
+	OUT="$(java --add-opens=java.base/java.nio=ALL-UNNAMED -cp "$DRIVER_JAR" io.opencanard.driver.jdbc.OpenCanardJdbcClient \
+		"jdbc:opencanard://localhost:8815/?useEncryption=true&tlsRootCerts=$TLS/server-cert.pem&clientCertificate=$TLS/client-cert.pem&clientKey=$TLS/client-key.pem" \
+		alice alice-pw "SELECT 4646 AS mtls" 2>&1)"
+	echo "$OUT"
+	grep -q 4646 <<<"$OUT"
+	OUT="$(java --add-opens=java.base/java.nio=ALL-UNNAMED -cp "$SERVER/lib/*:$SERVER/lib/external/*" \
+		io.opencanard.client.OpenCanardClient --tls-root-certs "$TLS/server-cert.pem" \
+		--client-cert "$TLS/client-cert.pem" --client-key "$TLS/client-key.pem" \
+		basic alice alice-pw "SELECT 4747 AS mtls" 2>&1)"
+	echo "$OUT"
+	grep -q 4747 <<<"$OUT"
+	echo "Mutual TLS checks passed"
 fi
 
 echo "All Flight SQL integration tests passed"

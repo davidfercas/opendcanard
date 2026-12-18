@@ -27,10 +27,15 @@ installation directory themselves.
 
 | Property | Default | Effect |
 | --- | --- | --- |
-| `opencanard.host` | `0.0.0.0` | Interface the Arrow Flight server and the REST API bind to. `127.0.0.1` behind a reverse proxy on the same host, see [TLS](authentication.md#tls). |
+| `opencanard.host` | `0.0.0.0` | Interface the Arrow Flight server and the REST API bind to. `127.0.0.1` behind a reverse proxy on the same host. |
 | `opencanard.port` | `8815` | Arrow Flight (gRPC) port. |
 | `opencanard.rest.port` | `8084` | REST API port. |
 | `opencanard.rest.host` | *(`opencanard.host`)* | Interface of the REST API, when it must differ from the Flight one. |
+| `tls.enabled` | `false` | `true` turns on TLS on the Flight port (`grpc+tls://`) and HTTPS on the REST port. See [TLS](authentication.md#tls). |
+| `tls.certFile` | *(not set)* | With `tls.enabled=true`: PEM file with the server certificate, then the intermediate certificates (for example Let's Encrypt's `fullchain.pem`). A relative path is inside `conf/`. |
+| `tls.keyFile` | *(not set)* | With `tls.enabled=true`: PEM file with the unencrypted private key in PKCS#8 (`BEGIN PRIVATE KEY`). RSA, EC and Ed25519 keys work. |
+| `tls.rest.enabled` | `true` | `false` keeps plain HTTP on the REST port while the Flight port uses TLS. |
+| `tls.clientCaFile` | *(not set)* | PEM file with one or more CA certificates. When set, the Flight port requires a client certificate signed by one of them (mutual TLS); the REST port does not. |
 | `opencanard.db` | `opencanard.duckdb` | File name of the analytics database, inside `data/`. |
 | `metadatadb.db` | `metadata.duckdb` | File name of the metadata database, inside `metadata/`. |
 | `arrow.memory.mb` | `512` | Upper limit, in MB, of the Arrow memory allocator. |
@@ -39,15 +44,6 @@ installation directory themselves.
 | `jwt.expiry.minutes` | `60` | Lifetime of a JWT, in minutes. |
 | `console.history.size` | `10` | Past queries kept per user in the web console's **History** (0 turns it off, at most 100). |
 | `sandbox.allowed.directories` | *(not set)* | Comma-separated directories (absolute paths) or URL prefixes that the queries of every non-admin user may read and write, besides its own database and S3 storages, for example `/data/events/`. Everything else is refused, see [DuckDB sandbox](authentication.md#duckdb-sandbox). SQLite [sources](web-console.md#database-sources) must be inside one of these directories. |
-These properties are present in the sample file but **are not read by the server yet**:
-
-| Property | Note |
-| --- | --- |
-| `tls.enabled`, `tls.certFile`, `tls.keyFile` | The Flight server always starts without TLS. See [Authentication and security](authentication.md#tls). |
-| `log.level`, `log.file` | Logging is configured only in `conf/log4j2.xml`. |
-
-`arrow.memory.mb` appears twice in the sample file; the value is the same in both places, so the
-duplicate can be deleted.
 | `duckdb.memory_limit` | *(not set: 80% of the RAM)* | Most memory each database may use, such as `4GB` or `50%`. See [Resource limits](#resource-limits). |
 | `duckdb.threads` | *(not set: all cores)* | Most CPU threads each database may use. |
 | `duckdb.temp_directory` | *(not set: `<file>.tmp` next to each database)* | Where queries spill data that does not fit in memory; each database gets its own subfolder. A relative path is inside `data/`. |
@@ -57,9 +53,10 @@ duplicate can be deleted.
 | `query.max.total` | `0` (no limit) | Most queries all users together may run at the same time. |
 | `tpch.max.scale.factor` | `10` | Largest scale factor users may pick in **Options › TPCH Generator** (scale factor 1 is about 250 MB). `0` turns the generator off. |
 
-Logging is configured in `conf/log4j2.xml`. There are no TLS properties: TLS is provided by a reverse proxy,
-see [TLS](authentication.md#tls). Configuration files of earlier versions may still contain `tls.enabled`,
-`tls.certFile`, `tls.keyFile`, `log.level` and `log.file`; the server never read them, and they can be deleted.
+Logging is configured in `conf/log4j2.xml`. Configuration files of earlier versions may still contain `log.level`
+and `log.file`; the server never read them, and they can be deleted. The `tls.*` properties, ignored before #10,
+are read now: check that an old file does not contain `tls.enabled=true` with paths that do not exist, or the
+server will not start.
 
 ## System properties
 

@@ -32,6 +32,11 @@ RUN apt-get update \
 # that do not work on Alpine (musl).
 FROM eclipse-temurin:17-jre
 
+# curl: the HEALTHCHECK below speaks HTTPS when tls.enabled=true
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 opencanard \
     && useradd --system --uid 10001 --gid opencanard \
                --home-dir /opt/opencanard --shell /usr/sbin/nologin opencanard
@@ -56,9 +61,10 @@ EXPOSE 8815 8084
 
 VOLUME ["/opt/opencanard/data", "/opt/opencanard/metadata", "/opt/opencanard/logs"]
 
-# Uses the default REST port; adjust it if you change opencanard.rest.port
+# Uses the default REST port; adjust it if you change opencanard.rest.port. HTTPS first (tls.enabled=true; the
+# certificate is not checked, this only asks the local server whether it is up), then plain HTTP.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/8084 && printf "GET /health HTTP/1.0\r\n\r\n" >&3 && head -n1 <&3 | grep -q " 200 "'
+    CMD curl -fsk -o /dev/null https://127.0.0.1:8084/health || curl -fs -o /dev/null http://127.0.0.1:8084/health
 
 # start.sh ends with "exec java", so the JVM is PID 1 and receives SIGTERM from "docker stop"
 ENTRYPOINT ["/opt/opencanard/bin/start.sh"]
