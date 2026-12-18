@@ -25,3 +25,8 @@ opencanard-server/metadata/
 # OS
 .DS_Store
 Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
