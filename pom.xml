@@ -29,8 +29,8 @@
 		<java.version>17</java.version>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<arrow.version>18.3.0</arrow.version>
-		<log4j.version>2.20.0</log4j.version>
-		<javalin.version>7.2.2</javalin.version>
+		<log4j.version>2.26.1</log4j.version>
+		<javalin.version>7.3.0</javalin.version>
 	</properties>
 
 	<!-- Versions shared by the modules. Modules declare dependencies without a version. -->
