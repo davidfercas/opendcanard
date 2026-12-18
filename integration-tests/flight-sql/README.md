@@ -8,7 +8,7 @@
 
 ```bash
 mvn package
-pip install adbc-driver-flightsql adbc-driver-manager pyarrow pytest
+pip install -r integration-tests/flight-sql/requirements.txt
 bash integration-tests/flight-sql/run.sh
 ```
 

@@ -29,6 +29,13 @@ before 1.0.0, a minor version may break compatibility.
   `tpch_max_scale_factor` (`tpch.max.scale.factor`, default 10; 0 turns the generator off). API: `GET` and
   `POST /api/tpch`.
 
+### Build and supply chain
+- CI supply-chain checks (#31): Dependabot opens weekly update PRs for Maven, GitHub Actions, the Docker base
+  images and the Python requirements; `osv-scanner` checks the dependencies and Trivy the built Docker image for
+  known vulnerabilities, failing on HIGH or CRITICAL; CodeQL scans the Java and Python code. Results appear in the
+  repository's Security tab. Each release also publishes a CycloneDX SBOM.
+- The Python clients for the integration tests are pinned in `integration-tests/flight-sql/requirements.txt`.
+
 ## [0.1.0] - 2026-12-11
 
 First release.

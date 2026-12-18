@@ -4,7 +4,7 @@
 # driver (to check the original protocol still works).
 #
 # Needs: `mvn package` done, Java 17+, Python 3 with
-#   pip install adbc-driver-flightsql adbc-driver-manager pyarrow pytest
+#   pip install -r integration-tests/flight-sql/requirements.txt
 # and, for the TLS tests (skipped when missing), nginx and openssl (the native TLS test #10 needs only openssl).
 # Ports 8815 (Flight) and 8084 (REST) must be free.
 set -euo pipefail

@@ -1,0 +1,43 @@
+# Weekly update PRs for every dependency ecosystem in the repository (#31).
+# Dependencies that share a version property are grouped, so they move together in one PR.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+    groups:
+      arrow:
+        patterns: ["org.apache.arrow:*"]
+      log4j:
+        patterns: ["org.apache.logging.log4j:*"]
+      javalin:
+        patterns: ["io.javalin:*", "io.javalin.community.openapi:*"]
+      swagger:
+        patterns: ["io.swagger.core.v3:*"]
+      maven-plugins:
+        patterns: ["org.apache.maven.plugins:*", "org.cyclonedx:*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directories:
+      - /integration-tests/flight-sql
+      - /samples/python
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
