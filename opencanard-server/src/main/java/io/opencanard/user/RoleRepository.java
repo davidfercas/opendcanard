@@ -22,15 +22,6 @@ import java.util.Map;
  */
 public class RoleRepository {
 
-	public static final String CREATE_ROLES_TABLE = "CREATE TABLE opencanard_roles(" //
-			+ "name VARCHAR PRIMARY KEY, " //
-			+ "description VARCHAR NOT NULL DEFAULT '')";
-
-	public static final String CREATE_USER_ROLES_TABLE = "CREATE TABLE opencanard_user_roles(" //
-			+ "username VARCHAR NOT NULL, " //
-			+ "role_name VARCHAR NOT NULL, " //
-			+ "PRIMARY KEY (username, role_name))";
-
 	/** One row of {@code opencanard_roles}, with the number of users that have it. */
 	public static final class Role {
 		private final String name;

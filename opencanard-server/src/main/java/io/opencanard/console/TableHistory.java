@@ -35,17 +35,6 @@ public class TableHistory {
 	/** Owner of the tables of the metadata database. '@' cannot be in a login, so no user can take this name. */
 	public static final String METADATA_OWNER = "@metadata";
 
-	public static final String CREATE_TABLE = "CREATE TABLE IF NOT EXISTS opencanard_table_history(" //
-			+ "owner VARCHAR NOT NULL, " //
-			+ "catalog_name VARCHAR NOT NULL, " //
-			+ "schema_name VARCHAR NOT NULL, " //
-			+ "table_name VARCHAR NOT NULL, " //
-			+ "created_by VARCHAR, " //
-			+ "created_at TIMESTAMPTZ, " //
-			+ "modified_by VARCHAR NOT NULL, " //
-			+ "modified_at TIMESTAMPTZ NOT NULL, " //
-			+ "PRIMARY KEY (owner, catalog_name, schema_name, table_name))";
-
 	/** A new connection to the metadata database. */
 	public interface MetadataConnections {
 		Connection open() throws SQLException;
@@ -59,9 +48,6 @@ public class TableHistory {
 
 	public TableHistory(MetadataConnections metadata) throws SQLException {
 		this.metadata = metadata;
-		try (Connection c = metadata.open(); Statement st = c.createStatement()) {
-			st.execute(CREATE_TABLE);
-		}
 	}
 
 	/** The owner key of the database a login works on: the admins share the metadata database. */

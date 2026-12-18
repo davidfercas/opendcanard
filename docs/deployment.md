@@ -66,6 +66,8 @@ sudo systemctl restart opencanard
 
 Run `install.sh` again with the new zip. `bin/` and `lib/` are replaced; `conf/`, `data/`, `metadata/`
 and `logs/` are kept, and the service is restarted if it was running.
+At its first start the new version migrates the metadata database, after saving a copy in `metadata/backups/`.
+Back up first and read [Operations](operations.md#upgrades) for the whole procedure and for downgrades.
 
 ### Running the script by hand
 

@@ -35,12 +35,6 @@ public class UserExtensions {
 
 	private static final Logger logger = LogManager.getLogger(UserExtensions.class);
 
-	public static final String CREATE_TABLE = "CREATE TABLE IF NOT EXISTS opencanard_user_extensions(" //
-			+ "username VARCHAR NOT NULL, " //
-			+ "extension VARCHAR NOT NULL, " //
-			+ "enabled_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "PRIMARY KEY (username, extension))";
-
 	/** Extension names as DuckDB lists them; also keeps them safe to put in a {@code LOAD} statement. */
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,63}");
 
@@ -58,9 +52,6 @@ public class UserExtensions {
 	public UserExtensions(Connection metadatadb, UserDatabases userDatabases) throws SQLException {
 		this.metadatadb = metadatadb;
 		this.userDatabases = userDatabases;
-		try (Connection c = duplicate(); Statement st = c.createStatement()) {
-			st.execute(CREATE_TABLE);
-		}
 	}
 
 	/** True when the login has {@link Privileges#LOAD_EXTENSIONS}, directly or through a role. */

@@ -25,21 +25,6 @@ import java.util.List;
  */
 public class StorageRepository {
 
-	public static final String CREATE_TABLE = "CREATE TABLE opencanard_storages(" //
-			+ "login VARCHAR NOT NULL, " //
-			+ "name VARCHAR NOT NULL, " //
-			+ "bucket VARCHAR NOT NULL, " //
-			+ "region VARCHAR NOT NULL, " //
-			+ "endpoint VARCHAR, " //
-			+ "url_style VARCHAR NOT NULL DEFAULT 'vhost', " //
-			+ "use_ssl BOOLEAN NOT NULL DEFAULT true, " //
-			+ "path_prefix VARCHAR NOT NULL DEFAULT '', " //
-			+ "access_key_id VARCHAR NOT NULL, " //
-			+ "secret_access_key_enc VARCHAR NOT NULL, " //
-			+ "created_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "updated_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "PRIMARY KEY (login, name))";
-
 	private static final String COLUMNS = "login, name, bucket, region, endpoint, url_style, use_ssl, path_prefix, "
 			+ "access_key_id, secret_access_key_enc, created_at, updated_at";
 

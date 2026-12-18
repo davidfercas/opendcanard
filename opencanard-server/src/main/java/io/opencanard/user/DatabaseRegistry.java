@@ -21,13 +21,6 @@ import java.util.List;
  */
 public class DatabaseRegistry {
 
-	public static final String CREATE_TABLE = "CREATE TABLE opencanard_databases(" //
-			+ "login VARCHAR NOT NULL, " //
-			+ "database_name VARCHAR NOT NULL, " //
-			+ "duckdb_file VARCHAR NOT NULL, " //
-			+ "created_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "PRIMARY KEY (login, database_name))";
-
 	/** One row of the registry. */
 	public static final class Entry {
 		private final String login;

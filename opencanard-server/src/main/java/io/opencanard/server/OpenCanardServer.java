@@ -48,15 +48,12 @@ import io.opencanard.auth.FlightAuthenticator;
 import io.opencanard.conf.Config;
 import io.opencanard.conf.TlsSettings;
 import io.opencanard.rest.RestApiServer;
-import io.opencanard.user.DatabaseRegistry;
+import io.opencanard.schema.MetadataSchema;
 import io.opencanard.storage.SecretBox;
-import io.opencanard.storage.StorageRepository;
 import io.opencanard.storage.StorageService;
 import io.opencanard.user.UserConnections;
 import io.opencanard.user.UserDatabases;
-import io.opencanard.user.RoleRepository;
 import io.opencanard.user.RoleService;
-import io.opencanard.user.PrivilegeRepository;
 import io.opencanard.user.UserRepository;
 import io.opencanard.user.UserService;
 import io.opencanard.query.QueryLimitException;
@@ -186,7 +183,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		}
 
 		Path metadataFile = Paths.get(METADATA_DIR, Config.get("metadatadb.db")).toAbsolutePath().normalize();
-		// Idempotent: creates the file, the opencanard_users table and the admin user only if missing
+		// Creates or migrates the schema (MetadataSchema), then adds the admin user only if missing
 		createMetadataDb(metadataFile);
 
 
@@ -290,8 +287,8 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 	 * <ul>
 	 * <li>file missing: the whole database is built in a temporary file and moved to its final
 	 * name only when complete, so metadata.duckdb never exists half-initialised;</li>
-	 * <li>file present: it is opened as it is and the opencanard_users table is created only if
-	 * missing;</li>
+	 * <li>file present: the migrations newer than its schema version are run ({@link MetadataSchema}); a
+	 * database of a newer OpenCanard stops the server unchanged;</li>
 	 * <li>the admin user (admin.user / admin.password, BCrypt-hashed like PasswordManager does)
 	 * is inserted only if that username is not already in the table. An existing user, and its
 	 * password, are never modified.</li>
@@ -316,66 +313,18 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		}
 
 		try {
+			// 1. tables: the numbered migrations of MetadataSchema (#30). Refuses a database of a newer OpenCanard
+			// and copies an existing one to metadata/backups/ before migrating it.
+			MetadataSchema.Result schema = MetadataSchema.upgrade(workFile, metadataFile.resolveSibling("backups"),
+					serverVersion());
+			if (schema.upgraded()) {
+				logger.info("[metadata-init] schema version {} -> {}{}", schema.fromVersion(), schema.toVersion(),
+						schema.backup() == null ? "" : ", copy of the previous database: " + schema.backup());
+			}
+
 			String workUrl = "jdbc:duckdb:" + workFile.toAbsolutePath().toString().replace("\\", "/");
 			try (Connection conn = DriverManager.getConnection(workUrl)) {
 				logger.info("[metadata-init] connected to {}", workUrl);
-
-				// 1. opencanard_users table: create only if it does not exist
-				boolean tableExists;
-				try (Statement stmt = conn.createStatement();
-						ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
-								+ "WHERE table_schema = 'main' AND table_name = 'opencanard_users'")) {
-					tableExists = rs.next() && rs.getInt(1) > 0;
-				}
-				if (tableExists) {
-					logger.info("[metadata-init] table opencanard_users already exists, skipping creation");
-				} else {
-					try (Statement stmt = conn.createStatement()) {
-						stmt.execute(UserRepository.CREATE_TABLE);
-					}
-					logger.info("[metadata-init] table opencanard_users created");
-				}
-				// 1'. password_changed_ms (#45): tables of earlier versions do not have it
-				UserRepository.migrate(conn);
-
-				// 1a. roles: opencanard_roles (name, description) and opencanard_user_roles (user -> roles), with the
-				// built-in roles; users of earlier versions had one "role" column, moved here and then dropped
-				migrateRoles(conn);
-
-				// 1b'. privileges granted to users and to roles (READ_ONLY, ...): create only if missing
-				migratePrivileges(conn);
-
-				// 1b. opencanard_databases table (login -> duckdb file): create only if it does not exist
-				boolean dbTableExists;
-				try (Statement stmt = conn.createStatement();
-						ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
-								+ "WHERE table_schema = 'main' AND table_name = 'opencanard_databases'")) {
-					dbTableExists = rs.next() && rs.getInt(1) > 0;
-				}
-				if (dbTableExists) {
-					logger.info("[metadata-init] table opencanard_databases already exists, skipping creation");
-				} else {
-					try (Statement stmt = conn.createStatement()) {
-						stmt.execute(DatabaseRegistry.CREATE_TABLE);
-					}
-					logger.info("[metadata-init] table opencanard_databases created");
-				}
-
-				// 1c. opencanard_storages table (S3 storages of every user): create only if it does not exist
-				boolean storageTableExists;
-				try (Statement stmt = conn.createStatement();
-						ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
-								+ "WHERE table_schema = 'main' AND table_name = 'opencanard_storages'")) {
-					storageTableExists = rs.next() && rs.getInt(1) > 0;
-				}
-				if (storageTableExists) {
-					logger.info("[metadata-init] table opencanard_storages already exists, skipping creation");
-				} else {
-					try (Statement stmt = conn.createStatement()) {
-						stmt.execute(StorageRepository.CREATE_TABLE);
-					}
-					logger.info("[metadata-init] table opencanard_storages created");
-				}
 
 				// 2. admin user: insert only if the username is not already in the table
 				boolean userExists;
@@ -456,90 +405,10 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		}
 	}
 
-	/**
-	 * Creates the roles tables when missing, adds the built-in roles and moves the single {@code role} column of
-	 * {@code opencanard_users} (earlier versions) into {@code opencanard_user_roles}, then drops the column. Idempotent.
-	 */
-	private static void migrateRoles(Connection conn) throws SQLException {
-		if (!tableExists(conn, "opencanard_roles")) {
-			try (Statement stmt = conn.createStatement()) {
-				stmt.execute(RoleRepository.CREATE_ROLES_TABLE);
-			}
-			logger.info("[metadata-init] table opencanard_roles created");
-		}
-		if (!tableExists(conn, "opencanard_user_roles")) {
-			try (Statement stmt = conn.createStatement()) {
-				stmt.execute(RoleRepository.CREATE_USER_ROLES_TABLE);
-			}
-			logger.info("[metadata-init] table opencanard_user_roles created");
-		}
-		RoleRepository roles = new RoleRepository();
-		roles.insertIfMissing(conn, RoleService.ADMIN, "Administrators: manage users and roles, work on the metadata database");
-		roles.insertIfMissing(conn, RoleService.USER, "Regular users: work on their own database");
-
-		boolean hasRoleColumn;
-		try (Statement stmt = conn.createStatement();
-				ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM information_schema.columns "
-						+ "WHERE table_schema = 'main' AND table_name = 'opencanard_users' AND column_name = 'role'")) {
-			hasRoleColumn = rs.next() && rs.getInt(1) > 0;
-		}
-		if (!hasRoleColumn) {
-			return;
-		}
-		logger.info("[metadata-init] moving opencanard_users.role into opencanard_user_roles");
-		boolean autoCommit = conn.getAutoCommit();
-		conn.setAutoCommit(false);
-		try (Statement stmt = conn.createStatement()) {
-			int newRoles = stmt.executeUpdate("INSERT INTO opencanard_roles(name, description) "
-					+ "SELECT DISTINCT u.\"role\", 'Migrated from the role column' FROM opencanard_users u "
-					+ "WHERE u.\"role\" IS NOT NULL AND u.\"role\" <> '' "
-					+ "AND NOT EXISTS (SELECT 1 FROM opencanard_roles r WHERE r.name = u.\"role\")");
-			int assigned = stmt.executeUpdate("INSERT INTO opencanard_user_roles(username, role_name) "
-					+ "SELECT u.username, u.\"role\" FROM opencanard_users u "
-					+ "WHERE u.\"role\" IS NOT NULL AND u.\"role\" <> '' AND NOT EXISTS (SELECT 1 FROM opencanard_user_roles x "
-					+ "WHERE x.username = u.username AND x.role_name = u.\"role\")");
-			stmt.execute("ALTER TABLE opencanard_users DROP COLUMN \"role\"");
-			conn.commit();
-			logger.info("[metadata-init] {} role(s) added, {} assignment(s) moved, column role dropped", newRoles,
-					assigned);
-		} catch (SQLException e) {
-			conn.rollback();
-			throw e;
-		} finally {
-			conn.setAutoCommit(autoCommit);
-		}
-	}
-
 	/** {@code opencanard.rest.host}, or {@code opencanard.host} when it is not set. */
 	private static String restHost() {
 		String host = Config.get("opencanard.rest.host");
 		return host == null || host.isBlank() ? Config.get("opencanard.host") : host;
-	}
-
-	/** Creates the privilege tables ({@link PrivilegeRepository}) when missing. Idempotent. */
-	private static void migratePrivileges(Connection conn) throws SQLException {
-		if (!tableExists(conn, "opencanard_user_privileges")) {
-			try (Statement stmt = conn.createStatement()) {
-				stmt.execute(PrivilegeRepository.CREATE_USER_PRIVILEGES_TABLE);
-			}
-			logger.info("[metadata-init] table opencanard_user_privileges created");
-		}
-		if (!tableExists(conn, "opencanard_role_privileges")) {
-			try (Statement stmt = conn.createStatement()) {
-				stmt.execute(PrivilegeRepository.CREATE_ROLE_PRIVILEGES_TABLE);
-			}
-			logger.info("[metadata-init] table opencanard_role_privileges created");
-		}
-	}
-
-	private static boolean tableExists(Connection conn, String table) throws SQLException {
-		try (PreparedStatement ps = conn.prepareStatement("SELECT COUNT(*) FROM information_schema.tables "
-				+ "WHERE table_schema = 'main' AND table_name = ?")) {
-			ps.setString(1, table);
-			try (ResultSet rs = ps.executeQuery()) {
-				return rs.next() && rs.getInt(1) > 0;
-			}
-		}
 	}
 
 	public void start() throws Exception {
