@@ -133,6 +133,7 @@ Details are in [docs/clients.md](docs/clients.md).
 - [REST API](docs/rest-api.md) — health, login and management endpoints.
 - [Clients](docs/clients.md) — Flight SQL (ADBC, JDBC) and OpenCanard protocol clients.
 - [Deployment](docs/deployment.md) — systemd service for Red Hat and Docker.
+- [Operations](docs/operations.md) — backup, restore, upgrades and downgrades.
 - [Releasing](docs/releasing.md) — how a version is tagged and published. See also [CHANGELOG.md](CHANGELOG.md).
 
 ## License

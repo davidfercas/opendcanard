@@ -60,21 +60,6 @@ public class SourceService {
 
 	private static final Logger logger = LogManager.getLogger(SourceService.class);
 
-	public static final String CREATE_TABLE = "CREATE TABLE IF NOT EXISTS opencanard_sources(" //
-			+ "login VARCHAR NOT NULL, " //
-			+ "name VARCHAR NOT NULL, " //
-			+ "type VARCHAR NOT NULL, " //
-			+ "host VARCHAR, " //
-			+ "port INTEGER, " //
-			+ "database_name VARCHAR, " //
-			+ "username VARCHAR, " //
-			+ "path VARCHAR, " //
-			+ "read_only BOOLEAN NOT NULL DEFAULT true, " //
-			+ "password_enc VARCHAR NOT NULL DEFAULT '', " //
-			+ "created_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "updated_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "PRIMARY KEY (login, name))";
-
 	private static final String COLUMNS = "login, name, type, host, port, database_name, username, path, read_only, "
 			+ "password_enc, created_at, updated_at";
 
@@ -111,9 +96,6 @@ public class SourceService {
 		this.metadatadb = metadatadb;
 		this.storages = storages;
 		this.sandbox = sandbox;
-		try (Connection c = duplicate(); Statement st = c.createStatement()) {
-			st.execute(CREATE_TABLE);
-		}
 	}
 
 	// ----- reading -----

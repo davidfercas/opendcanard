@@ -51,12 +51,6 @@ public class ServerSettings {
 
 	private static final Logger logger = LogManager.getLogger(ServerSettings.class);
 
-	public static final String CREATE_TABLE = "CREATE TABLE IF NOT EXISTS opencanard_settings(" //
-			+ "name VARCHAR PRIMARY KEY, " //
-			+ "value VARCHAR NOT NULL, " //
-			+ "updated_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "updated_by VARCHAR)";
-
 	public enum Kind {
 		/** A DuckDB memory or disk size such as {@code 4GB}, {@code 512MiB} or {@code 80%}. */
 		SIZE,
@@ -147,7 +141,7 @@ public class ServerSettings {
 	private final AtomicLong version = new AtomicLong();
 
 	/**
-	 * @param metadatadb the metadata database; the table {@code opencanard_settings} is created in it if missing
+	 * @param metadatadb the metadata database, with the table {@code opencanard_settings} ({@link io.opencanard.schema.MetadataSchema})
 	 * @param properties reads {@code opencanard.properties} (null when the key is not set)
 	 * @param dataDir    the data directory, against which a relative temp directory is resolved
 	 */
@@ -156,9 +150,6 @@ public class ServerSettings {
 		this.metadatadb = metadatadb;
 		this.properties = properties;
 		this.dataDir = dataDir.toAbsolutePath().normalize();
-		try (Connection c = duplicate(); Statement st = c.createStatement()) {
-			st.execute(CREATE_TABLE);
-		}
 		reload();
 		for (Definition d : ALL) {
 			String p = property(d);

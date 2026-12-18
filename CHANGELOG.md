@@ -29,6 +29,17 @@ before 1.0.0, a minor version may break compatibility.
   `tpch_max_scale_factor` (`tpch.max.scale.factor`, default 10; 0 turns the generator off). API: `GET` and
   `POST /api/tpch`.
 
+### Operations
+- Metadata schema versioning (#30): the metadata database records its schema version in
+  `opencanard_schema_version`, and the server brings it up to date at startup with numbered migrations, each in its
+  own transaction, so a failed migration leaves the database at the last version that completed. Before migrating,
+  the server copies the database to `metadata/backups/metadata-schema-v<old>-<time>.duckdb`. A metadata database of
+  a newer OpenCanard stops the server unchanged. New guide [docs/operations.md](docs/operations.md): what to back
+  up, backup and restore procedures, upgrades and downgrades.
+  **Upgrade note:** the first start after the upgrade migrates a 0.1.0 metadata database to schema version 2 and
+  saves a copy of it; to go back to 0.1.0 afterwards, restore that copy (see the guide). Tests now run during
+  `mvn package` (JUnit 5).
+
 ## [0.1.0] - 2026-12-11
 
 First release.

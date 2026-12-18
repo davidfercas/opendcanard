@@ -22,16 +22,6 @@ import java.util.Map;
  */
 public class PrivilegeRepository {
 
-	public static final String CREATE_USER_PRIVILEGES_TABLE = "CREATE TABLE opencanard_user_privileges(" //
-			+ "username VARCHAR NOT NULL, " //
-			+ "privilege VARCHAR NOT NULL, " //
-			+ "PRIMARY KEY (username, privilege))";
-
-	public static final String CREATE_ROLE_PRIVILEGES_TABLE = "CREATE TABLE opencanard_role_privileges(" //
-			+ "role_name VARCHAR NOT NULL, " //
-			+ "privilege VARCHAR NOT NULL, " //
-			+ "PRIMARY KEY (role_name, privilege))";
-
 	// ---------- users ----------
 
 	/** The privileges granted to the user directly, sorted. */
