@@ -112,3 +112,92 @@ Notes:
 - On SELinux hosts (RHEL with Podman or Docker), add `:Z` to bind mounts, for example
   `-v /srv/opencanard/data:/opt/opencanard/data:Z`.
 - Podman works with the same commands (`podman build`, `podman run`).
+
+## Production checklist
+
+Before a server holds real data or is reachable from a network you do not fully control. The trust model behind it is
+in [Security model](security.md).
+
+1. **TLS on both ports**: `tls.enabled=true` with a certificate from a CA your clients trust, or a TLS reverse proxy
+   with both ports bound to `127.0.0.1` ([TLS](authentication.md#tls)). Plan the certificate renewal: the server
+   reads it only at startup.
+2. **Network**: publish only the ports clients need, through a firewall, security group or VPN. Nothing needs
+   inbound access to the metadata or data directories.
+3. **Secrets from the environment** or a secret manager, not from files in `conf/`: `OPENCANARD_ADMIN_PASSWORD`
+   (a long random value; it only creates the first admin), `OPENCANARD_JWT_SECRET` (at least 32 random bytes, the
+   same on every server behind a load balancer) and `OPENCANARD_STORAGE_KEY`. Without them the server creates
+   `metadata/jwt.key` and `metadata/storage.key` with mode `0600`; then protect and back up those files.
+4. **File permissions**: the install belongs to the `opencanard` account, `metadata/` and `data/` are not readable by
+   anyone else (`chmod -R go-rwx`), and the TLS key is readable only by that account.
+5. **Admins**: change the first admin's password after the first sign-in, give `admin` to as few people as possible,
+   and give everyday accounts the `user` role (and `READ_ONLY` where they only read). Keep `admin.database` at its
+   default.
+6. **Resource limits** in Administration › DuckDB settings: `memory_limit` and `threads` per database sized for the
+   users who query at once, a query timeout, `max_queries_per_user`, `max_queries_total` and the result limits.
+   See [Sizing and load](#sizing-and-load).
+7. **Brute-force protection** stays on (`auth.max.failures`, `auth.max.failures.per.address`); behind a reverse
+   proxy set `auth.trust.forwarded.for=true` so addresses are the clients', not the proxy's.
+8. **Monitoring**: scrape `GET /metrics` with `metrics.token`, alert on failed sign-ins, errors and memory, point
+   the orchestrator's readiness check at `GET /ready`, and ship `logs/audit.log` to where it cannot be altered
+   ([Monitoring and audit](monitoring.md)).
+9. **Backups**: back up `metadata/` and `data/` regularly (with the server stopped, or from a file-system snapshot,
+   since DuckDB files are open), keep the keys apart from the data, and test a restore.
+10. **Updates**: follow the releases and [SECURITY.md](../SECURITY.md); read the upgrade notes in the CHANGELOG
+    before upgrading.
+
+### systemd example
+
+`deploy/redhat/install.sh` already creates the account, the permissions and `/etc/sysconfig/opencanard` (mode
+`0600`). Add the secrets there, and TLS and limits to `conf/opencanard.properties`:
+
+```bash
+# /etc/sysconfig/opencanard (0600, root:root; systemd reads it before dropping privileges)
+OPENCANARD_ADMIN_USER=admin
+OPENCANARD_ADMIN_PASSWORD=<long random value>
+OPENCANARD_JWT_SECRET=<openssl rand -base64 48>
+OPENCANARD_STORAGE_KEY=<openssl rand -base64 48>
+OPENCANARD_XMX=4g
+```
+
+```properties
+# /opt/opencanard/conf/opencanard.properties
+tls.enabled=true
+tls.certFile=/etc/opencanard/tls/fullchain.pem
+tls.keyFile=/etc/opencanard/tls/privkey.pem
+duckdb.memory_limit=4GB
+duckdb.threads=4
+query.timeout.seconds=900
+query.max.per.user=4
+query.max.total=32
+query.max.result.rows=10000000
+metrics.token=<openssl rand -hex 32>
+```
+
+```bash
+sudo chmod -R go-rwx /opt/opencanard/metadata /opt/opencanard/data
+sudo chown -R root:opencanard /etc/opencanard/tls && sudo chmod 0640 /etc/opencanard/tls/privkey.pem
+```
+
+### Docker example
+
+```bash
+docker run -d --name opencanard --restart unless-stopped \
+  -p 8815:8815 -p 8084:8084 \
+  --env-file /etc/opencanard/opencanard.env \
+  --memory 6g -e OPENCANARD_XMX=2g \
+  --ulimit nofile=65536:65536 \
+  --read-only --tmpfs /tmp \
+  -v opencanard-data:/opt/opencanard/data \
+  -v opencanard-metadata:/opt/opencanard/metadata \
+  -v opencanard-logs:/opt/opencanard/logs \
+  -v opencanard-duckdb:/opt/opencanard/.duckdb \
+  -v /etc/opencanard/conf:/opt/opencanard/conf:ro \
+  -v /etc/opencanard/tls:/etc/opencanard/tls:ro \
+  opencanard
+```
+
+- `/etc/opencanard/opencanard.env` (mode `0600`) holds the same `OPENCANARD_*` secrets as the systemd example; with
+  Docker Swarm or Kubernetes, use their secrets instead.
+- `/etc/opencanard/conf` holds `opencanard.properties` (as above) and `log4j2.xml`, copied from
+  `opencanard-server/src/conf/`; the TLS files must be readable by UID `10001`.
+- `--read-only` keeps the image itself unchanged: the server writes only to the volumes and `/tmp`.

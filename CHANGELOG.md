@@ -20,6 +20,11 @@ before 1.0.0, a minor version may break compatibility.
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
   `opencanard_users.password_changed_ms` is added at the first start.
 
+### Documentation
+- `SECURITY.md` (#32): supported versions and private reporting through GitHub security advisories.
+  `docs/security.md`: the security model (assets, who is trusted with what, what the sandbox guarantees and does
+  not, where the keys live). `docs/deployment.md`: a production checklist with systemd and Docker examples.
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.

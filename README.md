@@ -129,10 +129,12 @@ Details are in [docs/clients.md](docs/clients.md).
 
 - [Configuration](docs/configuration.md) — properties, directories and JVM options.
 - [Authentication and security](docs/authentication.md) — users, tokens, TLS and known limitations.
+- [Security model](docs/security.md) — what is protected from whom, and what the sandbox guarantees. To report a
+  vulnerability, see [SECURITY.md](SECURITY.md).
 - [Web console](docs/web-console.md) — browse the database and run SQL from the browser.
 - [REST API](docs/rest-api.md) — health, login and management endpoints.
 - [Clients](docs/clients.md) — Flight SQL (ADBC, JDBC) and OpenCanard protocol clients.
-- [Deployment](docs/deployment.md) — systemd service for Red Hat and Docker.
+- [Deployment](docs/deployment.md) — systemd service for Red Hat and Docker, production checklist and sizing.
 - [Releasing](docs/releasing.md) — how a version is tagged and published. See also [CHANGELOG.md](CHANGELOG.md).
 
 ## License
