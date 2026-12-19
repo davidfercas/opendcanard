@@ -8,7 +8,7 @@ import java.sql.Statement;
 
 /**
  * The table {@code opencanard_users} of the metadata database (username, password hash, creation date, last password
- * change). The roles of a user live in {@code opencanard_user_roles}, see {@link RoleRepository}.
+ * change, last "sign out everywhere"). The roles of a user live in {@code opencanard_user_roles}, see {@link RoleRepository}.
  */
 public class UserRepository {
 
@@ -16,7 +16,8 @@ public class UserRepository {
 			+ "username VARCHAR PRIMARY KEY, " //
 			+ "password_hash VARCHAR NOT NULL, " //
 			+ "created_at TIMESTAMP NOT NULL DEFAULT now(), " //
-			+ "password_changed_ms BIGINT)";
+			+ "password_changed_ms BIGINT, " //
+			+ "tokens_valid_after_ms BIGINT)";
 
 	/**
 	 * Adds {@code password_changed_ms} to a users table created by an earlier version (#45). Epoch milliseconds, so it
@@ -25,21 +26,31 @@ public class UserRepository {
 	public static final String ADD_PASSWORD_CHANGED_COLUMN = "ALTER TABLE opencanard_users "
 			+ "ADD COLUMN IF NOT EXISTS password_changed_ms BIGINT";
 
+	/**
+	 * Adds {@code tokens_valid_after_ms} (#28): when every session of the user was ended ("sign out everywhere"),
+	 * epoch milliseconds; {@code NULL} means never.
+	 */
+	public static final String ADD_TOKENS_VALID_AFTER_COLUMN = "ALTER TABLE opencanard_users "
+			+ "ADD COLUMN IF NOT EXISTS tokens_valid_after_ms BIGINT";
+
 	private final RoleRepository roles = new RoleRepository();
 
 	/** Brings an existing {@code opencanard_users} table up to date. Idempotent. */
 	public static void migrate(Connection metadatadb) throws SQLException {
 		try (Statement st = metadatadb.createStatement()) {
 			st.execute(ADD_PASSWORD_CHANGED_COLUMN);
+			st.execute(ADD_TOKENS_VALID_AFTER_COLUMN);
 		}
 	}
 
 	/** The user with its roles, or {@code null}. */
 	public User getUser(Connection metadatadb, String username) throws Exception {
-		String sql = "SELECT username, password_hash, password_changed_ms FROM main.opencanard_users WHERE username = ?;";
+		String sql = "SELECT username, password_hash, password_changed_ms, tokens_valid_after_ms "
+				+ "FROM main.opencanard_users WHERE username = ?;";
 		String user;
 		String passwordHash;
 		Long changedMs;
+		Long validAfterMs;
 		try (PreparedStatement stmt = metadatadb.prepareStatement(sql)) {
 			stmt.setString(1, username);
 			try (ResultSet rs = stmt.executeQuery()) {
@@ -50,9 +61,11 @@ public class UserRepository {
 				passwordHash = rs.getString("password_hash");
 				long ms = rs.getLong("password_changed_ms");
 				changedMs = rs.wasNull() ? null : ms;
+				long after = rs.getLong("tokens_valid_after_ms");
+				validAfterMs = rs.wasNull() ? null : after;
 			}
 		}
-		return new User(user, passwordHash, roles.rolesOf(metadatadb, user), changedMs);
+		return new User(user, passwordHash, roles.rolesOf(metadatadb, user), changedMs, validAfterMs);
 	}
 
 	/** Inserts a user (without roles); created_at is always set to now(). */
@@ -77,6 +90,20 @@ public class UserRepository {
 			stmt.setString(1, passwordHash);
 			stmt.setLong(2, changedMs);
 			stmt.setString(3, username);
+			return stmt.executeUpdate() > 0;
+		}
+	}
+
+	/**
+	 * Ends every session of a user: tokens issued before {@code validAfterMs} are refused (#28).
+	 *
+	 * @return whether the user exists
+	 */
+	public boolean revokeTokens(Connection metadatadb, String username, long validAfterMs) throws SQLException {
+		String sql = "UPDATE main.opencanard_users SET tokens_valid_after_ms = ? WHERE username = ?;";
+		try (PreparedStatement stmt = metadatadb.prepareStatement(sql)) {
+			stmt.setLong(1, validAfterMs);
+			stmt.setString(2, username);
 			return stmt.executeUpdate() > 0;
 		}
 	}

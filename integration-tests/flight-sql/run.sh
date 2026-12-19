@@ -224,6 +224,47 @@ PY
 	echo "TLS checks passed"
 fi
 
+echo "== Flight tokens are JWTs: they survive a restart and can be revoked (#28)"
+python3 - "$WORK/flight-token" <<'PY'
+import sys, pyarrow.flight as flight
+client = flight.FlightClient("grpc://localhost:8815")
+name, value = client.authenticate_basic_token("alice", "alice-pw")
+token = value.decode()
+assert token.startswith("Bearer ") and token.count(".") == 2, token  # a signed JWT, not a random token
+open(sys.argv[1], "w").write(token)
+PY
+kill "$SERVER_PID"; wait "$SERVER_PID" 2>/dev/null || true
+for _ in $(seq 1 30); do (exec 3<>/dev/tcp/127.0.0.1/8815) 2>/dev/null || break; sleep 1; done
+"$SERVER/bin/start.sh" >"$SERVER/logs/stdout.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 90); do
+	curl -sf -o /dev/null -X POST "$REST/api/login" "${JSON[@]}" -d '{"username":"admin","password":"admin-pw"}' && break
+	sleep 1
+done
+flight_with_token() { # flight_with_token <expected: ok|refused>
+	python3 - "$WORK/flight-token" "$1" <<'PY'
+import sys, pyarrow.flight as flight
+token, want = open(sys.argv[1]).read(), sys.argv[2]
+client = flight.FlightClient("grpc://localhost:8815")
+options = flight.FlightCallOptions(headers=[(b"authorization", token.encode())])
+try:
+    info = client.get_flight_info(flight.FlightDescriptor.for_command(b"SELECT 28 AS n"), options)
+    got = "ok" if client.do_get(info.endpoints[0].ticket, options).read_all().column("n").to_pylist() == [28] else "?"
+except flight.FlightUnauthenticatedError:
+    got = "refused"
+assert got == want, f"expected {want}, got {got}"
+PY
+}
+flight_with_token ok
+# "sign out everywhere" ends it, on the Flight port too (admins can do it for another user)
+sleep 1 # tokens issued in the same second as the sign-out stay valid
+expect 200 -X POST "$REST/management/users/alice/sign-out" "${ADM[@]}"
+flight_with_token refused
+expect 403 -X POST "$REST/management/users/alice/sign-out" -u bob:bob-pw
+expect 200 -X POST "$REST/api/me/sign-out-everywhere" -u bob:bob-pw
+grep -q '"token"' /tmp/oc-body
+echo "Flight token checks passed"
+
 echo "== Native TLS on both ports (#10)"
 if ! command -v openssl >/dev/null 2>&1; then
 	if [ "${OC_REQUIRE_TLS_TEST:-0}" = 1 ]; then

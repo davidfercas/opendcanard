@@ -64,9 +64,9 @@ public class AuthMiddleware implements Handler {
 				if (user == null) {
 					throw new UnauthorizedResponse("The user of this token no longer exists");
 				}
-				// A password change or reset ends every session opened before it (#45)
-				if (JwtTokens.issuedBeforePasswordChange(token.issuedAtMs, user.getPasswordChangedMs())) {
-					throw new UnauthorizedResponse("The password was changed, sign in again");
+				// A password change or reset, or "sign out everywhere", ends every session opened before it (#45, #28)
+				if (JwtTokens.isRevoked(token.issuedAtMs, user)) {
+					throw new UnauthorizedResponse("This session was ended (password changed or signed out), sign in again");
 				}
 				ctx.attribute("userRoles", user.getRoles());
 				ctx.attribute("username", user.getUsername());

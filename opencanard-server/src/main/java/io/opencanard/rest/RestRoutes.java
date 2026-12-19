@@ -83,6 +83,7 @@ public class RestRoutes {
 		});
 		routes.get("/api/session", console::session);
 		routes.put("/api/me/password", account::changePassword);
+		routes.post("/api/me/sign-out-everywhere", account::signOutEverywhere);
 		routes.get("/api/tpch", tpch::status);
 		routes.post("/api/tpch", tpch::generate);
 		routes.get("/api/extensions", userExtensions::list);
@@ -116,6 +117,7 @@ public class RestRoutes {
 		routes.post("/management/users", admin::createUser);
 		routes.put("/management/users/{username}/roles", admin::setUserRoles);
 		routes.put("/management/users/{username}/password", admin::resetUserPassword);
+		routes.post("/management/users/{username}/sign-out", admin::signOutUser);
 		routes.delete("/management/users/{username}", admin::deleteUser);
 		routes.get("/management/roles", admin::listRoles);
 		routes.post("/management/roles", admin::createRole);

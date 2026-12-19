@@ -214,6 +214,30 @@ public class AdminController {
 		}
 	}
 
+	@OpenApi(path = "/management/users/{username}/sign-out", methods = HttpMethod.POST,
+			summary = "End every session of a user",
+			description = "Every token issued to the user before this call stops working: REST, web console and the "
+					+ "Flight port. The user signs in again with its password. Requires the admin role.",
+			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Management" },
+			pathParams = { @OpenApiParam(name = "username", required = true) },
+			responses = { @OpenApiResponse(status = "200", description = "{username}"),
+					@OpenApiResponse(status = "401", description = "Missing or invalid credentials"),
+					@OpenApiResponse(status = "403", description = "User does not have the admin role"),
+					@OpenApiResponse(status = "404", description = "The user does not exist") })
+	public void signOutUser(Context ctx) {
+		requireAdmin(ctx);
+		String username = ctx.pathParam("username");
+		try {
+			users.signOutEverywhere(username, ctx.attribute("username"));
+			ctx.json(Map.of("username", username));
+		} catch (NotFoundException e) {
+			throw new NotFoundResponse(e.getMessage());
+		} catch (Exception e) {
+			logger.error("Failed to end the sessions of '{}'", username, e);
+			ctx.status(500).json(Map.of("title", "The sessions could not be ended: " + e.getMessage()));
+		}
+	}
+
 	@OpenApi(path = "/management/users/{username}", methods = HttpMethod.DELETE, summary = "Delete a user",
 			description = "Deletes the user, its roles, its S3 storages and its registered DuckDB database files, which "
 					+ "are removed from the data folder. The built-in admin user and your own account cannot be deleted. "

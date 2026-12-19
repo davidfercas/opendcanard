@@ -20,6 +20,14 @@ before 1.0.0, a minor version may break compatibility.
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
   `opencanard_users.password_changed_ms` is added at the first start.
 
+- Flight tokens (#28): a `Basic` call on the Flight port now answers with a signed JWT (the same as `POST /api/login`)
+  instead of a random token kept in memory, so Flight SQL clients stay signed in across a restart and servers that
+  share the JWT key accept each other's tokens. A token older than half its lifetime is replaced in the answer.
+  `POST /api/me/sign-out-everywhere` and `POST /management/users/{username}/sign-out` end every session of a user,
+  on the Flight port too (new column `opencanard_users.tokens_valid_after_ms`, added at the first start). A password
+  change or reset now also ends the tokens of a Basic login. **Upgrade note:** random tokens handed out before the
+  upgrade are refused; clients sign in again with their password.
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.

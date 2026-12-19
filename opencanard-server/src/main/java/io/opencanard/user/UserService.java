@@ -282,6 +282,29 @@ public class UserService {
 		logger.info("[user-password] '{}' reset the password of '{}'", requestedBy, username);
 	}
 
+	/**
+	 * Ends every session of a user (#28): the JWTs issued to it before now are refused on the REST API, in the web
+	 * console and on the Flight port, which hands out JWTs after a Basic login too.
+	 *
+	 * @param requestedBy who asks (the user itself, or an admin), for the log
+	 * @throws NotFoundException the user does not exist
+	 * @return the moment from which tokens are valid again (epoch milliseconds)
+	 */
+	public synchronized long signOutEverywhere(String username, String requestedBy) throws Exception {
+		long now = System.currentTimeMillis();
+		try (Connection c = duplicate()) {
+			if (!userRepository.revokeTokens(c, username, now)) {
+				throw new NotFoundException("User '" + username + "' does not exist");
+			}
+		}
+		if (username.equals(requestedBy)) {
+			logger.info("[user-sessions] '{}' signed out everywhere", username);
+		} else {
+			logger.info("[user-sessions] '{}' ended every session of '{}'", requestedBy, username);
+		}
+		return now;
+	}
+
 	/** The rules for every new password: not empty and at most {@value #MAX_PASSWORD_BYTES} bytes (BCrypt). */
 	private static void validatePassword(String password) {
 		if (password == null || password.isEmpty()) {
