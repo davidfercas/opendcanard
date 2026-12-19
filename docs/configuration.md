@@ -43,6 +43,7 @@ installation directory themselves.
 | `jwt.secret` | *(not set)* | Key that signs the JWTs of the REST login, at least 32 bytes. When not set (and `OPENCANARD_JWT_SECRET` is not set either), a random key is created in `metadata/jwt.key` on the first start. See [JWT signing key](authentication.md#jwt-signing-key). |
 | `jwt.expiry.minutes` | `60` | Lifetime of a JWT, in minutes. |
 | `console.history.size` | `10` | Past queries kept per user in the web console's **History** (0 turns it off, at most 100). |
+| `admin.database` | `own` | Where admins' queries run: `own`, their own [sandboxed](authentication.md#duckdb-sandbox) database like every user; `metadata`, the metadata database without a sandbox, as before 0.2 (they can then read the password hashes and the server's files). |
 | `sandbox.allowed.directories` | *(not set)* | Comma-separated directories (absolute paths) or URL prefixes that the queries of every non-admin user may read and write, besides its own database and S3 storages, for example `/data/events/`. Everything else is refused, see [DuckDB sandbox](authentication.md#duckdb-sandbox). SQLite [sources](web-console.md#database-sources) must be inside one of these directories. |
 | `duckdb.memory_limit` | *(not set: 80% of the RAM)* | Most memory each database may use, such as `4GB` or `50%`. See [Resource limits](#resource-limits). |
 | `duckdb.threads` | *(not set: all cores)* | Most CPU threads each database may use. |
@@ -125,7 +126,8 @@ users in the web console (**Administration › DuckDB settings**) or with
   metadata database) wins; when there is none, the property of the same setting in `opencanard.properties` (table
   above); otherwise the default. Clearing a field in the console goes back to the property or the default.
 - **Per database**: every user has their own DuckDB database, opened as its own DuckDB instance, so a memory limit of
-  `4GB` lets each user's queries use up to 4 GB. Admins share the metadata database, which gets the same limits. To cap
+  `4GB` lets each user's queries use up to 4 GB. Admins have their own databases too (with `admin.database=metadata` they share the metadata database, which gets
+  the same limits). To cap
   the server's total memory, pick a value that, multiplied by the number of users who query at the same time, fits
   the host. Arrow buffers are limited separately by `arrow.memory.mb`.
 - **When they apply**: DuckDB settings are applied to a user's database when it is opened, before the sandbox locks

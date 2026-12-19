@@ -188,6 +188,9 @@ public class RunningQueries implements AutoCloseable {
 	private volatile long maxPerUser;
 	private volatile long maxTotal;
 
+	/** Checks a statement before it starts (#13); throws to refuse it. No check when null. */
+	private volatile java.util.function.BiConsumer<String, String> statementGuard;
+
 	private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
 		Thread t = new Thread(r, "opencanard-query-timeout");
 		t.setDaemon(true);
@@ -208,6 +211,14 @@ public class RunningQueries implements AutoCloseable {
 		this.maxTotal = Math.max(0, maxTotal);
 		logger.info("[queries] limits: timeout {} s, {} per user, {} in total (0: no limit)", this.timeoutSeconds,
 				this.maxPerUser, this.maxTotal);
+	}
+
+	/**
+	 * Sets the check every statement goes through before it starts, from the console, Arrow Flight and Flight SQL
+	 * alike: {@code guard.accept(login, sql)} throws (usually {@link StatementNotAllowedException}) to refuse it (#13).
+	 */
+	public void setStatementGuard(java.util.function.BiConsumer<String, String> guard) {
+		this.statementGuard = guard;
 	}
 
 	/** Cancels the queries that have run longer than the timeout. Runs every second on the watchdog thread. */
@@ -241,9 +252,19 @@ public class RunningQueries implements AutoCloseable {
 	 * its own query before the answer arrives; it is ignored (a new id is made) when it is missing, malformed or
 	 * already in use.
 	 *
-	 * @throws QueryLimitException when the user, or the server, already runs the maximum number of queries
+	 * @throws QueryLimitException when the user, or the server, already runs the maximum number of queries, or
+	 *                             ({@link StatementNotAllowedException}) the user may not run this statement
 	 */
-	public synchronized Query start(String login, Source source, String sql, String requestedId) {
+	public Query start(String login, Source source, String sql, String requestedId) {
+		// outside the lock: the guard may read the user's privileges from the metadata database
+		java.util.function.BiConsumer<String, String> guard = statementGuard;
+		if (guard != null) {
+			guard.accept(login, sql == null ? "" : sql);
+		}
+		return register(login, source, sql, requestedId);
+	}
+
+	private synchronized Query register(String login, Source source, String sql, String requestedId) {
 		checkConcurrency(login);
 		String id = requestedId != null && CLIENT_ID.matcher(requestedId).matches() ? requestedId : null;
 		while (true) {

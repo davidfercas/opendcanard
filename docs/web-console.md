@@ -109,8 +109,8 @@ SELECT * FROM events;                    -- Delta source "events" (a single tabl
   once they finish. A source that cannot be attached (wrong password, host down, extension missing) shows its
   error in the panel; your database and your other sources still work.
 - **ODBC** is not supported yet: DuckDB's ODBC extension has no `ATTACH` (see #39).
-- Admins work on the shared metadata database and add only S3 storages here; they can `ATTACH` other databases
-  in SQL themselves.
+- Admins work on their own database like everyone else (#13). Only with `admin.database=metadata` do they work on
+  the shared metadata database, add only S3 storages here and `ATTACH` other databases in SQL themselves.
 
 ### Browsing a bucket and testing a connection
 
@@ -151,7 +151,8 @@ SELECT * FROM read_csv_auto('s3://test/countries/countries.csv', all_varchar = t
 - If DuckDB cannot register a saved storage (for example, `httpfs` cannot be downloaded), the storage is still
   saved and a red notice above the list gives the reason.
 - Changes to a storage apply to the next query. DuckDB keeps secrets per database, so they are visible to
-  every connection to that database: your own file, except for admins, who share the metadata database.
+  every connection to that database: your own file (admins with `admin.database=metadata` share the metadata
+  database).
 - If the storage key changed and a secret cannot be decrypted, that storage is skipped and logged;
   edit it and enter the secret again.
 
@@ -167,12 +168,12 @@ The same rule as Arrow Flight and the JDBC driver:
 
 | User | Database |
 |------|----------|
-| role `admin` | the metadata database (`metadata.duckdb`) |
-| any other user | the file registered for the login in `opencanard_databases` |
+| any user, admins included | the file registered for the login in `opencanard_databases`, [sandboxed](authentication.md#duckdb-sandbox) (an admin without one gets it created) |
+| role `admin` with `admin.database=metadata` | the metadata database (`metadata.duckdb`), unsandboxed |
 | no registered file | refused: "No database is registered for '...'" |
 
-An admin can therefore read and write `opencanard_users`, which holds the password hashes. Create a regular
-user for everyday queries.
+Admins administer the server from the **Administration** menu; their SQL does not reach the metadata database
+(#13), unless `admin.database=metadata` is set.
 
 ## Tabs
 
@@ -213,9 +214,9 @@ away when you come back to it, and stops refreshing when another tab is shown or
   database right away and on every connection from then on, so it is there after every sign-in. Unticking stops
   loading it; DuckDB keeps it loaded until the database is next opened;
 - users without the privilege: the tab says they need `LOAD_EXTENSIONS`, and the server refuses the calls;
-- admins, who work on the metadata database: ticking one loads it there until the server restarts (DuckDB cannot
-  unload, so a loaded extension cannot be unticked). Admins install and remove extensions in
-  **Administration › Install Extensions**.
+- admins follow the same rules on their own database (#13). With `admin.database=metadata`, ticking one loads it in
+  the metadata database until the server restarts (DuckDB cannot unload, so a loaded extension cannot be unticked).
+  Admins install and remove extensions in **Administration › Install Extensions**.
 
 **TPCH Generator** fills one of your databases with the eight TPC-H tables (`customer`, `lineitem`, `nation`,
 `orders`, `part`, `partsupp`, `region`, `supplier`), using DuckDB's `CALL dbgen(...)`. The item is greyed out, with
@@ -224,7 +225,8 @@ the reason underneath, unless:
 - an admin installed the `tpch` extension (**Administration › Install Extensions**), and you loaded it in
   **Options › Load Extensions** (privilege `LOAD_EXTENSIONS`);
 - your account is not read-only (`READ_ONLY`);
-- you are not an admin: admins work on the metadata database, which is only for admin purposes;
+- you are not an admin working on the metadata database (`admin.database=metadata`), which is only for admin
+  purposes;
 - an admin has not turned the generator off (maximum scale factor 0).
 
 The state is checked again every time you open the **Options** menu, so loading `tpch` enables it at once.
@@ -274,8 +276,8 @@ for roles that are not built in) and delete it (it is removed from the users tha
 `admin` and `user` cannot be renamed or deleted. Its **Privileges** button grants or revokes privileges for the
 role: every user with the role has them.
 
-There are two privileges, neither applied to admins, who work on the metadata database (see
-[Privileges](authentication.md#privileges)):
+There are two privileges, which apply to admins too on their own database; with `admin.database=metadata` they are
+not applied to admins (see [Privileges](authentication.md#privileges)):
 
 - **`READ_ONLY`**: the user's database is opened with `access_mode=READ_ONLY`, so queries can read but never change
   it. It applies from the user's next connection, and the console shows *Personal database (read-only)* to that user.
@@ -283,7 +285,7 @@ There are two privileges, neither applied to admins, who work on the metadata da
   extensions are loaded in their database (see [Options](#options)).
 
 **DuckDB settings** sets resource limits for every user: memory limit, threads, temporary directory and its maximum
-size (for each database: every user has their own, admins share the metadata database), the query timeout, and how
+size (for each database: every user has their own), the query timeout, and how
 many queries may run at once per user and in total. Leave a field empty to use the value of `opencanard.properties` or
 the default, which the help under each field shows. Saved values apply to each user's database the next time it is
 used, once its running queries finish (the sandbox locks an open database), and right away to the metadata database. See
@@ -293,8 +295,8 @@ used, once its running queries finish (the sandbox locks an open database), and 
 the metadata database, its version and install path, and a filter box. Tick **Installed** to install an extension
 (DuckDB downloads it from extensions.duckdb.org, so the server needs Internet access), untick it to remove its file.
 Installed extensions are shared by every database of the server. Loading is done in
-[**Options › Load Extensions**](#options): admins load in the metadata database, users with `LOAD_EXTENSIONS` in
-their own database, and a failure to load never keeps them out of it. Built-in extensions (`core_functions`, `icu`, `json`,
+[**Options › Load Extensions**](#options): users with `LOAD_EXTENSIONS` load in
+their own database (admins with `admin.database=metadata` in the metadata database), and a failure to load never keeps them out of it. Built-in extensions (`core_functions`, `icu`, `json`,
 `parquet`) cannot be removed. See [Extensions](rest-api.md#extensions).
 
 Users without the admin role never see the menu, and the server refuses its calls (`/management/users`,

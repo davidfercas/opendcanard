@@ -259,7 +259,17 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		} catch (java.io.IOException e) {
 			throw new IllegalStateException("Cannot read or create the JWT key in " + METADATA_DIR, e);
 		}
-		this.userConnections = new UserConnections(this.metadatadb, this.userDatabases, storageService);
+		// admin.database=metadata keeps the behaviour before 0.2: admins query the metadata database, unsandboxed (#13)
+		String adminDatabase = Config.get("admin.database");
+		boolean adminsOnMetadata = adminDatabase != null && adminDatabase.trim().equalsIgnoreCase("metadata");
+		if (adminsOnMetadata) {
+			logger.warn("[sandbox] admin.database=metadata: admins query the metadata database without a sandbox; "
+					+ "they can read the password hashes and the server's files");
+		}
+		this.userConnections = new UserConnections(this.metadatadb, this.userDatabases, storageService,
+				adminsOnMetadata);
+		// READ_ONLY users may only run read statements (#13)
+		this.runningQueries.setStatementGuard(this.userConnections::checkStatement);
 		this.flightSql = new OpenCanardFlightSqlProducer(this.userConnections, this.runningQueries, this.allocator,
 				serverVersion());
 		this.restApi = new RestApiServer(this.duckdb, this.metadatadb, userService, this.userConnections,
@@ -641,6 +651,9 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 			if (isCancelled(e)) {
 				throw CallStatus.CANCELLED.withDescription(e.getMessage()).toRuntimeException();
 			}
+			if (e instanceof io.opencanard.query.StatementNotAllowedException) {
+				throw CallStatus.PERMISSION_DENIED.withDescription(e.getMessage()).toRuntimeException();
+			}
 			if (e instanceof QueryLimitException) {
 				throw CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException();
 			}
@@ -667,6 +680,10 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		} catch (Exception e) {
 			if (isCancelled(e)) {
 				listener.error(CallStatus.CANCELLED.withDescription(e.getMessage()).toRuntimeException());
+				return;
+			}
+			if (e instanceof io.opencanard.query.StatementNotAllowedException) {
+				listener.error(CallStatus.PERMISSION_DENIED.withDescription(e.getMessage()).toRuntimeException());
 				return;
 			}
 			if (e instanceof QueryLimitException) {

@@ -20,6 +20,15 @@ before 1.0.0, a minor version may break compatibility.
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
   `opencanard_users.password_changed_ms` is added at the first start.
 
+- Admins are sandboxed (#13): their Flight and console queries run on their own database, with the same sandbox as
+  every user, instead of on the metadata database, so SQL can no longer read `opencanard_users` (password hashes) or
+  the server's files. An admin without a database (the first admin) gets one on its first query. **Upgrade note:**
+  tables an admin created in the metadata database are not visible from its new database; set
+  `admin.database=metadata` to go back to the old behaviour.
+- `READ_ONLY` users may only run read statements (#13): `SELECT`, `WITH`, `DESCRIBE`, `SHOW`, `EXPLAIN`, ...
+  `COPY ... TO`, `EXPORT DATABASE`, `CALL` and the like are refused before they run (`403` / `PERMISSION_DENIED`),
+  so they cannot write files to their S3 storages or the allowed directories any more.
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.

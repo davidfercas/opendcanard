@@ -135,11 +135,20 @@ def test_users_only_see_their_own_database(alice):
     with connect(BOB) as bob:
         with pytest.raises(adbc_driver_manager.Error):
             query(bob, "SELECT * FROM fruit")
-    with connect(ADMIN) as admin:
-        users = query(admin, "SELECT username FROM opencanard_users ORDER BY 1").column("username").to_pylist()
-        assert "alice" in users and "bob" in users
     with pytest.raises(adbc_driver_manager.Error):
         query(alice, "SELECT * FROM opencanard_users")
+
+
+def test_admins_work_on_their_own_sandboxed_database():
+    # #13: admins no longer query the metadata database, so they cannot read the password hashes or server files
+    with connect(ADMIN) as admin:
+        assert query(admin, "SELECT 13 AS n").column("n").to_pylist() == [13]
+        with pytest.raises(adbc_driver_manager.Error):
+            query(admin, "SELECT username FROM opencanard_users")
+        with pytest.raises(adbc_driver_manager.Error):
+            query(admin, "SELECT content FROM read_blob('metadata/jwt.key')")
+    session = rest("GET", "/api/session", auth=ADMIN)
+    assert session["admin"] is True and session["database"] == "personal" and session["adminDatabase"] == "own"
 
 
 def test_wrong_password_is_refused():
@@ -374,8 +383,16 @@ def test_read_only_granted_to_the_user(reader):
         assert_write_refused(conn)
         with pytest.raises(adbc_driver_manager.Error):
             query(conn, "CREATE TABLE other(a INTEGER)")
+        # #13: no file writes either, even where the sandbox would allow them; reads still work
+        for sql in ("COPY notes TO 'notes.csv'", "EXPORT DATABASE 'dump'", "EXPLAIN ANALYZE COPY notes TO 'x.csv'",
+                    "SELECT 1; COPY notes TO 'notes.csv'"):
+            with pytest.raises(adbc_driver_manager.Error, match="READ_ONLY"):
+                query(conn, sql)
+        assert query(conn, "EXPLAIN SELECT * FROM notes").num_rows >= 1
     finally:
         conn.close()
+    with pytest.raises(flight.FlightError, match="READ_ONLY"):
+        run(basic(reader), b"COPY notes TO 'notes.csv'")
 
     done = rest("DELETE", "/management/users/reader/privileges/READ_ONLY", auth=ADMIN)
     assert done["privileges"] == []
