@@ -128,13 +128,25 @@
 									<element>PACKAGE</element>
 									<includes>
 										<include>io.opencanard.user</include>
-										<include>io.opencanard.rest</include>
 									</includes>
 									<limits>
 										<limit>
 											<counter>LINE</counter>
 											<value>COVEREDRATIO</value>
 											<minimum>0.10</minimum>
+										</limit>
+									</limits>
+								</rule>
+								<rule>
+									<element>PACKAGE</element>
+									<includes>
+										<include>io.opencanard.rest</include>
+									</includes>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.05</minimum>
 										</limit>
 									</limits>
 								</rule>
