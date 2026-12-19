@@ -9,6 +9,10 @@
 	<artifactId>opencanard-server</artifactId>
 	<name>OpenCanard Server</name>
 	<description>DuckDB Arrow Flight server with token authentication and REST API</description>
+	<properties>
+		<!-- Filled in by JaCoCo's prepare-agent; empty when it does not run, so @{argLine} still resolves -->
+		<argLine></argLine>
+	</properties>
 	<!-- ===================== BUILD ===================== -->
 	<build>
 		<plugins>
@@ -68,6 +72,89 @@
 					</execution>
 				</executions>
 			</plugin>
+			<!-- Unit tests (#25). Arrow needs java.nio opened; @{argLine} is JaCoCo's agent. -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<argLine>@{argLine} --add-opens=java.base/java.nio=ALL-UNNAMED</argLine>
+					<systemPropertyVariables>
+						<!-- io.opencanard.conf.Config and OpenCanardServer read these when their classes load -->
+						<conf.dir>${project.basedir}/src/conf</conf.dir>
+					</systemPropertyVariables>
+				</configuration>
+			</plugin>
+			<!-- Coverage report in target/site/jacoco, and a minimum for the security-relevant packages (#25) -->
+			<plugin>
+				<groupId>org.jacoco</groupId>
+				<artifactId>jacoco-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>prepare-agent</id>
+						<goals>
+							<goal>prepare-agent</goal>
+						</goals>
+					</execution>
+					<execution>
+						<id>report</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>report</goal>
+						</goals>
+					</execution>
+					<execution>
+						<id>check</id>
+						<phase>verify</phase>
+						<goals>
+							<goal>check</goal>
+						</goals>
+						<configuration>
+							<!-- Raise these as tests are added; the build fails when coverage drops below them -->
+							<rules>
+								<rule>
+									<element>PACKAGE</element>
+									<includes>
+										<include>io.opencanard.auth</include>
+									</includes>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.50</minimum>
+										</limit>
+									</limits>
+								</rule>
+								<rule>
+									<element>PACKAGE</element>
+									<includes>
+										<include>io.opencanard.user</include>
+									</includes>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.10</minimum>
+										</limit>
+									</limits>
+								</rule>
+								<rule>
+									<element>PACKAGE</element>
+									<includes>
+										<include>io.opencanard.rest</include>
+									</includes>
+									<limits>
+										<limit>
+											<counter>LINE</counter>
+											<value>COVEREDRATIO</value>
+											<minimum>0.05</minimum>
+										</limit>
+									</limits>
+								</rule>
+							</rules>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-compiler-plugin</artifactId>
@@ -84,6 +171,12 @@
 		</plugins>
 	</build>
 	<dependencies>
+		<!-- Tests (#25) -->
+		<dependency>
+			<groupId>org.junit.jupiter</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
 		<!-- Flight core implementation -->
 		<dependency>
 			<groupId>org.apache.arrow</groupId>

@@ -58,6 +58,11 @@ Both modules are built from the parent [`pom.xml`](pom.xml) (Java 17, Apache Arr
 mvn package
 ```
 
+`mvn verify` also runs the unit tests (JUnit 5, `src/test/java`) and writes a coverage report to
+`opencanard-server/target/site/jacoco/`; the build fails if the coverage of the `auth`, `user` or `rest` packages drops
+below the minimum set in `opencanard-server/pom.xml`. The integration tests against a running server are in
+[`integration-tests/`](integration-tests/flight-sql/README.md).
+
 This produces:
 
 - `opencanard-server/target/opencanard.zip` — the server distribution.

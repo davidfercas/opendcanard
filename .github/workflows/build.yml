@@ -23,7 +23,7 @@ jobs:
           cache: maven
 
       - name: Build
-        run: mvn -B -ntp package
+        run: mvn -B -ntp verify   # compiles, runs the unit tests (#25) and checks coverage
 
       - uses: actions/setup-python@v5
         with:

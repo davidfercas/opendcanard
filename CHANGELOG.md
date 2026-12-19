@@ -26,6 +26,14 @@ before 1.0.0, a minor version may break compatibility.
   memory from the server's allocator (bounded by `arrow.memory.mb`) and release it when they end; before, each one
   used an unbounded allocator that was never closed.
 
+### Development
+- Unit tests (#25): JUnit 5 and JaCoCo in the build; `mvn verify` (now what CI runs) tests JWT verification (forged,
+  `alg: none`, expired, wrong issuer, missing claims, key files), Flight authentication (Basic, issued bearer, JWT,
+  every refusal), the REST access rules (401 / 403 on every `/management/*` route, logins on `/api/*`), roles and
+  privileges, the DuckDB sandbox, `SecretBox`, `StorageValidator`, `SqlSplitter` and `UsernameValidator`, and fails
+  below a minimum coverage for the `auth`, `user` and `rest` packages.
+
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.
