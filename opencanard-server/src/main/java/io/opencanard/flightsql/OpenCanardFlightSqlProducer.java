@@ -1028,7 +1028,7 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 			return (FlightRuntimeException) e;
 		}
 		if (e instanceof io.opencanard.query.StatementNotAllowedException) {
-			return CallStatus.PERMISSION_DENIED.withDescription(e.getMessage()).toRuntimeException();
+			return CallStatus.UNAUTHORIZED.withDescription(e.getMessage()).toRuntimeException();
 		}
 		if (e instanceof QueryLimitException) {
 			return CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException();

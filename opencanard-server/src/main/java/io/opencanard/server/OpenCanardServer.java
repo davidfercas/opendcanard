@@ -652,7 +652,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 				throw CallStatus.CANCELLED.withDescription(e.getMessage()).toRuntimeException();
 			}
 			if (e instanceof io.opencanard.query.StatementNotAllowedException) {
-				throw CallStatus.PERMISSION_DENIED.withDescription(e.getMessage()).toRuntimeException();
+				throw CallStatus.UNAUTHORIZED.withDescription(e.getMessage()).toRuntimeException();
 			}
 			if (e instanceof QueryLimitException) {
 				throw CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException();
@@ -683,7 +683,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 				return;
 			}
 			if (e instanceof io.opencanard.query.StatementNotAllowedException) {
-				listener.error(CallStatus.PERMISSION_DENIED.withDescription(e.getMessage()).toRuntimeException());
+				listener.error(CallStatus.UNAUTHORIZED.withDescription(e.getMessage()).toRuntimeException());
 				return;
 			}
 			if (e instanceof QueryLimitException) {

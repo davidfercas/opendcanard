@@ -92,7 +92,7 @@ defined by the server (`io.opencanard.user.Privileges`):
     `VALUES`, `TABLE`, `DESCRIBE`, `SHOW`, `SUMMARIZE`, `PRAGMA`, `PIVOT`, `UNPIVOT`, `EXPLAIN` (`EXPLAIN ANALYZE` is
     checked on the statement it runs), `USE`, `SET`, `RESET` and the transaction statements. Anything else is
     refused before it runs with *"Your account is read-only (READ_ONLY): ..."* (HTTP `403` in the console,
-    `PERMISSION_DENIED` on the Flight port). This is what stops `COPY ... TO` and `EXPORT DATABASE` writing files to
+    `UNAUTHORIZED` (gRPC `PERMISSION_DENIED`) on the Flight port). This is what stops `COPY ... TO` and `EXPORT DATABASE` writing files to
     the user's S3 storages or to `sandbox.allowed.directories`, which a read-only database alone does not.
   - It applies to admins too, on their own database; it is ignored only with `admin.database=metadata`.
 - **`LOAD_EXTENSIONS`** (*Load extensions*): the user chooses in the console's **Options › Load Extensions**
