@@ -112,3 +112,40 @@ Notes:
 - On SELinux hosts (RHEL with Podman or Docker), add `:Z` to bind mounts, for example
   `-v /srv/opencanard/data:/opt/opencanard/data:Z`.
 - Podman works with the same commands (`podman build`, `podman run`).
+
+## Sizing and load
+
+How much a server needs depends on how many users query **at the same time**, not on how many accounts exist.
+These are the parts that grow with them:
+
+- **DuckDB memory, per user database.** Every user has their own DuckDB database, opened as its own instance on the
+  first query and kept open. Each can use up to `memory_limit` (default: 80 % of the RAM *each*), outside the Java
+  heap. Set `memory_limit` so that *limit × users querying at once* fits the host next to the JVM, and `threads` so
+  that the cores are shared; see [Resource limits](configuration.md#resource-limits). Watch the resident memory of
+  the process (`rss_mb` in the load test, or the container's memory), not the heap.
+- **Arrow buffers.** Results travel as Arrow batches from the server's allocator (for OpenCanard's own Flight protocol
+  since #27), capped by `arrow.memory.mb`
+  (default 512 MB) for every result at once. A full scan of a wide table by many clients at the same time needs
+  more; a query that cannot get memory fails instead of taking the JVM down. Size it with
+  `-XX:MaxDirectMemorySize` (`OPENCANARD_JAVA_OPTS`) at least as large.
+- **Java heap** (`OPENCANARD_XMX`, default 2 GB): JDBC metadata, the web console's result pages (bounded by its row
+  limit) and the server itself. It rarely needs more than 1–2 GB.
+- **File descriptors.** Each open user database holds its file, its WAL and its temporary directory, and every
+  client connection a socket. Allow at least `256 + 10 × users + 2 × concurrent connections` (`LimitNOFILE` in the
+  systemd unit, `--ulimit nofile` for Docker).
+- **Concurrency limits.** `max_queries_per_user` and `max_queries_total` stop a burst from piling up; queries over the
+  limit are refused at once (`RESOURCE_EXHAUSTED`) rather than queued.
+
+### Measuring a deployment
+
+Run [`integration-tests/load/load_test.py`](../integration-tests/load/README.md) against a copy of the server with
+the users, data and settings you expect, first as a load test (minutes, increasing `--users` until latency or errors
+climb), then as a soak test (several hours) to look for leaks. In the samples it writes:
+
+- `fds` and `threads` must level off once every test user's database is open; a steady climb is a leak;
+- `rss_mb` grows while DuckDB fills its caches up to `memory_limit` per database, then levels off;
+- `arrow_mb` (with `GET /metrics`) must come back near zero whenever `running` is zero;
+- `heap_mb` saw-tooths with garbage collection and must not trend upwards.
+
+Record the largest load that kept the p95 latency and the error rate acceptable, with the host size and the settings,
+next to this section when you publish sizing for a release.

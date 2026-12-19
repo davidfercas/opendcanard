@@ -33,6 +33,12 @@ before 1.0.0, a minor version may break compatibility.
   privileges, the DuckDB sandbox, `SecretBox`, `StorageValidator`, `SqlSplitter` and `UsernameValidator`, and fails
   below a minimum coverage for the `auth`, `user` and `rest` packages.
 
+### Operations
+- Load and soak test (#33): `integration-tests/load/load_test.py` runs many concurrent ADBC and Flight clients with
+  connection churn over small and large results, samples the server's memory, file descriptors, threads and
+  `/metrics`, and fails on errors or file-descriptor growth; CI runs a 30-second version. Sizing guidance in
+  `docs/deployment.md`. Each statement no longer creates an Arrow allocator that is never closed.
+
 
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or

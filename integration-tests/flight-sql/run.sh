@@ -136,6 +136,11 @@ grep -q 4242 <<<"$OUT"
 java --add-opens=java.base/java.nio=ALL-UNNAMED -cp "$DRIVER_JAR" "$HERE/OpenCanardJdbcCheck.java" \
 	jdbc:opencanard://localhost:8815 alice alice-pw
 
+echo "== Load smoke test (#33): concurrent users, connection churn, no fd growth"
+python3 "$ROOT/integration-tests/load/load_test.py" --admin admin:admin-pw --users 4 --clients-per-user 3 \
+	--raw-flight --duration 30 --sample-every 5 --large-rows 200000 --reconnect-every 10 \
+	--server-pid "$SERVER_PID" --out "$WORK/load-samples.csv"
+
 echo "== TLS through an nginx reverse proxy (docs/authentication.md#tls)"
 if ! command -v nginx >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1; then
 	if [ "${OC_REQUIRE_TLS_TEST:-0}" = 1 ]; then
