@@ -31,7 +31,9 @@ import org.apache.logging.log4j.Logger;
  * <p>
  * Limits set by an admin ({@link #setLimits}, from {@link io.opencanard.settings.ServerSettings}): a query that runs
  * longer than the timeout is cancelled by a watchdog that checks every second, and {@link #start} refuses a query with
- * {@link QueryLimitException} when its user, or the server, already runs the maximum number of queries.
+ * {@link QueryLimitException} when its user, or the server, already runs the maximum number of queries. Results sent
+ * to Arrow Flight and Flight SQL clients are counted with {@link Query#beforeSending}, which stops a result over the
+ * row or size limit ({@link #setResultLimits}).
  */
 public class RunningQueries implements AutoCloseable {
 
@@ -76,12 +78,47 @@ public class RunningQueries implements AutoCloseable {
 		private String cancelledBy;
 		/** The time limit, in seconds, the query was cancelled for; 0 when it was not cancelled by the timeout. */
 		private long timedOutAfter;
+		/** The result limits in force when the query started (0: none), and what was sent so far (#27). */
+		private final long maxResultRows;
+		private final long maxResultBytes;
+		private long rowsSent;
+		private long bytesSent;
 
-		private Query(String id, String login, Source source, String sql) {
+		private Query(String id, String login, Source source, String sql, long maxResultRows, long maxResultBytes) {
 			this.id = id;
 			this.login = login;
 			this.source = source;
 			this.sql = sql.length() > MAX_SQL ? sql.substring(0, MAX_SQL) + "…" : sql;
+			this.maxResultRows = maxResultRows;
+			this.maxResultBytes = maxResultBytes;
+		}
+
+		/**
+		 * Call before sending each batch of an Arrow Flight or Flight SQL result (#27).
+		 *
+		 * @param rows  rows in the batch
+		 * @param bytes size of the batch's Arrow buffers
+		 * @throws QueryLimitException when the batch would take the result over a limit set by an administrator; the
+		 *                             batch must not be sent
+		 */
+		public synchronized void beforeSending(long rows, long bytes) {
+			if (maxResultRows > 0 && rowsSent + rows > maxResultRows) {
+				logger.info("[queries] result of query {} of '{}' stopped at {} rows (limit)", id, login, rowsSent);
+				throw new QueryLimitException("The result has more than " + maxResultRows + " rows, the most an "
+						+ "administrator allows per result. Add a LIMIT or a filter to the query.");
+			}
+			if (maxResultBytes > 0 && bytesSent + bytes > maxResultBytes) {
+				logger.info("[queries] result of query {} of '{}' stopped at {} bytes (limit)", id, login, bytesSent);
+				throw new QueryLimitException("The result is larger than " + (maxResultBytes / (1024 * 1024))
+						+ " MB, the most an administrator allows per result. Select fewer columns or rows.");
+			}
+			rowsSent += rows;
+			bytesSent += bytes;
+		}
+
+		/** Rows sent so far with {@link #beforeSending}. */
+		public synchronized long rowsSent() {
+			return rowsSent;
 		}
 
 		public String getId() {
@@ -187,6 +224,8 @@ public class RunningQueries implements AutoCloseable {
 	private volatile long timeoutSeconds;
 	private volatile long maxPerUser;
 	private volatile long maxTotal;
+	private volatile long maxResultRows;
+	private volatile long maxResultBytes;
 
 	private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(r -> {
 		Thread t = new Thread(r, "opencanard-query-timeout");
@@ -208,6 +247,16 @@ public class RunningQueries implements AutoCloseable {
 		this.maxTotal = Math.max(0, maxTotal);
 		logger.info("[queries] limits: timeout {} s, {} per user, {} in total (0: no limit)", this.timeoutSeconds,
 				this.maxPerUser, this.maxTotal);
+	}
+
+	/**
+	 * The most rows and bytes one Arrow Flight or Flight SQL result may send (0: no limit). They apply to queries that
+	 * start from now on (#27).
+	 */
+	public void setResultLimits(long maxRows, long maxBytes) {
+		this.maxResultRows = Math.max(0, maxRows);
+		this.maxResultBytes = Math.max(0, maxBytes);
+		logger.info("[queries] result limits: {} rows, {} bytes (0: no limit)", this.maxResultRows, this.maxResultBytes);
 	}
 
 	/** Cancels the queries that have run longer than the timeout. Runs every second on the watchdog thread. */
@@ -248,7 +297,7 @@ public class RunningQueries implements AutoCloseable {
 		String id = requestedId != null && CLIENT_ID.matcher(requestedId).matches() ? requestedId : null;
 		while (true) {
 			String candidate = id != null ? id : UUID.randomUUID().toString();
-			Query q = new Query(candidate, login, source, sql == null ? "" : sql);
+			Query q = new Query(candidate, login, source, sql == null ? "" : sql, maxResultRows, maxResultBytes);
 			if (running.putIfAbsent(candidate, q) == null) {
 				logger.debug("[queries] {} started {} for '{}'", source.label(), candidate, login);
 				return q;

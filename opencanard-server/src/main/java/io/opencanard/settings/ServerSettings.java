@@ -38,8 +38,9 @@ import org.duckdb.DuckDBConnection;
  * DuckDB settings of a database instance. Every user has its own database file, opened as its own DuckDB instance, so
  * each limit applies to each user separately (admins share the metadata database). {@link #applyTo} runs them when a
  * database is opened and again on every open database when they change;</li>
- * <li><b>Queries</b> ({@code query_timeout_seconds}, {@code max_queries_per_user}, {@code max_queries_total}):
- * enforced by {@link io.opencanard.query.RunningQueries} for the web console, Arrow Flight and Arrow Flight SQL;</li>
+ * <li><b>Queries</b> ({@code query_timeout_seconds}, {@code max_queries_per_user}, {@code max_queries_total},
+ * {@code max_result_rows}, {@code max_result_mb}): enforced by {@link io.opencanard.query.RunningQueries} for the web
+ * console, Arrow Flight and Arrow Flight SQL (the result limits for Arrow Flight and Flight SQL only);</li>
  * <li><b>TPC-H</b> ({@code tpch_max_scale_factor}): the largest scale factor of Options › TPCH Generator (#49), read
  * by {@link io.opencanard.rest.TpchController}.</li>
  * </ul>
@@ -84,6 +85,8 @@ public class ServerSettings {
 	public static final String QUERY_TIMEOUT_SECONDS = "query_timeout_seconds";
 	public static final String MAX_QUERIES_PER_USER = "max_queries_per_user";
 	public static final String MAX_QUERIES_TOTAL = "max_queries_total";
+	public static final String MAX_RESULT_ROWS = "max_result_rows";
+	public static final String MAX_RESULT_MB = "max_result_mb";
 	public static final String TPCH_MAX_SCALE_FACTOR = "tpch_max_scale_factor";
 	/** The largest TPC-H scale factor when {@link #TPCH_MAX_SCALE_FACTOR} is not set (sf 10 is about 2.5 GB). */
 	public static final long DEFAULT_TPCH_MAX_SCALE_FACTOR = 10;
@@ -115,6 +118,14 @@ public class ServerSettings {
 			new Definition(MAX_QUERIES_TOTAL, "Queries", "Max. running queries in total",
 					"Queries of all users together. 0 means no limit.",
 					Kind.INTEGER, false, "query.max.total", 0, 1_000_000, "no limit"),
+			new Definition(MAX_RESULT_ROWS, "Queries", "Max. rows per result",
+					"An Arrow Flight or Flight SQL result with more rows is stopped with an error once this many rows "
+							+ "have been sent. The web console has its own row limit. 0 means no limit.",
+					Kind.INTEGER, false, "query.max.result.rows", 0, Long.MAX_VALUE / 2, "no limit"),
+			new Definition(MAX_RESULT_MB, "Queries", "Max. result size (MB)",
+					"An Arrow Flight or Flight SQL result is stopped with an error once this many megabytes of Arrow "
+							+ "data have been sent. 0 means no limit.",
+					Kind.INTEGER, false, "query.max.result.mb", 0, 16L * 1024 * 1024, "no limit"),
 			new Definition(TPCH_MAX_SCALE_FACTOR, "TPC-H", "Max. scale factor",
 					"Largest scale factor users may pick in Options › TPCH Generator (#49). Scale factor 1 is about "
 							+ "250 MB on disk, 10 about 2.5 GB. 0 turns the generator off for everyone.",
@@ -128,8 +139,13 @@ public class ServerSettings {
 	private static final Pattern UNSAFE_NAME = Pattern.compile("[^A-Za-z0-9_.-]");
 
 	/** The values for the query limits, read by {@link io.opencanard.query.RunningQueries}. */
-	public record QueryLimits(long timeoutSeconds, long maxPerUser, long maxTotal) {
-		public static final QueryLimits NONE = new QueryLimits(0, 0, 0);
+	public record QueryLimits(long timeoutSeconds, long maxPerUser, long maxTotal, long maxResultRows,
+			long maxResultBytes) {
+		public static final QueryLimits NONE = new QueryLimits(0, 0, 0, 0, 0);
+
+		public QueryLimits(long timeoutSeconds, long maxPerUser, long maxTotal) {
+			this(timeoutSeconds, maxPerUser, maxTotal, 0, 0);
+		}
 	}
 
 	/** One row of {@code opencanard_settings}. */
@@ -235,7 +251,7 @@ public class ServerSettings {
 
 	public QueryLimits queryLimits() {
 		return new QueryLimits(longValue(QUERY_TIMEOUT_SECONDS), longValue(MAX_QUERIES_PER_USER),
-				longValue(MAX_QUERIES_TOTAL));
+				longValue(MAX_QUERIES_TOTAL), longValue(MAX_RESULT_ROWS), longValue(MAX_RESULT_MB) * 1024L * 1024L);
 	}
 
 	/** The largest scale factor of the TPCH Generator; 0 when it is turned off. */

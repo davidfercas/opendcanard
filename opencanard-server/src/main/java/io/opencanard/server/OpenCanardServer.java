@@ -276,6 +276,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 	private void applyServerSettings(java.util.List<String> problems) {
 		ServerSettings.QueryLimits limits = settings.queryLimits();
 		runningQueries.setLimits(limits.timeoutSeconds(), limits.maxPerUser(), limits.maxTotal());
+		runningQueries.setResultLimits(limits.maxResultRows(), limits.maxResultBytes());
 		try (Connection c = ((DuckDBConnection) this.metadatadb).duplicate()) {
 			settings.applyTo(c, "metadata");
 		} catch (SQLException e) {
@@ -660,7 +661,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 			RunningQueries.Query query = runningQueries.start(context.peerIdentity(), RunningQueries.Source.FLIGHT,
 					sql, null);
 			try {
-				DuckDBArrowUtil.streamQuery(conn, sql, listener, query);
+				DuckDBArrowUtil.streamQuery(conn, sql, listener, query, this.allocator);
 			} finally {
 				runningQueries.finish(query);
 			}

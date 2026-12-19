@@ -1202,6 +1202,8 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 				listener.start(root);
 				while (!listener.isCancelled() && !query.isCancelled() && reader.loadNextBatch()) {
 					if (root.getRowCount() > 0) {
+						// over the row or size limit of an admin (#27): QueryLimitException, RESOURCE_EXHAUSTED below
+						query.beforeSending(root.getRowCount(), DuckDBArrowUtil.batchBytes(root));
 						listener.putNext();
 					}
 				}

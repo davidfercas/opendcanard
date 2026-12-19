@@ -20,6 +20,12 @@ before 1.0.0, a minor version may break compatibility.
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
   `opencanard_users.password_changed_ms` is added at the first start.
 
+- Result size limits (#27): new settings `max_result_rows` and `max_result_mb` (properties `query.max.result.rows`,
+  `query.max.result.mb`; Administration › DuckDB settings) stop an Arrow Flight or Flight SQL result that goes over
+  them with `RESOURCE_EXHAUSTED` and a clear message. Results of OpenCanard's own Flight protocol now take their Arrow
+  memory from the server's allocator (bounded by `arrow.memory.mb`) and release it when they end; before, each one
+  used an unbounded allocator that was never closed.
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.
