@@ -26,6 +26,8 @@ echo "Server copied to $SERVER"
 
 export OPENCANARD_ADMIN_USER=admin
 export OPENCANARD_ADMIN_PASSWORD=admin-pw
+# The test users have short passwords (bob-pw), and every failed sign-in below comes from 127.0.0.1 (#26)
+printf '%s\n' password.min.length=6 auth.max.failures.per.address=0 >>"$SERVER/conf/opencanard.properties"
 chmod +x "$SERVER/bin/start.sh"
 "$SERVER/bin/start.sh" >"$SERVER/logs/stdout.log" 2>&1 &
 SERVER_PID=$!
@@ -94,6 +96,37 @@ expect 200 -X DELETE "$REST/management/users/admin2" "${ADM[@]}"
 test -z "$(find "$SERVER" -name admin2.duckdb)"
 expect 401 "$REST/management/roles" -u admin2:admin2-pw
 echo "Users and roles checks passed"
+
+echo "== Brute-force protection and password policy (#26)"
+expect 400 -X POST "$REST/management/users" "${ADM[@]}" "${JSON[@]}" -d '{"username":"shorty","password":"short"}'
+expect 400 -X POST "$REST/management/users" "${ADM[@]}" "${JSON[@]}" -d '{"username":"shorty","password":"admin-pw"}'
+expect 201 -X POST "$REST/management/users" "${ADM[@]}" "${JSON[@]}" -d '{"username":"lockme","password":"lockme-pw"}'
+for _ in 1 2 3 4 5; do
+	expect 401 -X POST "$REST/api/login" "${JSON[@]}" -d '{"username":"lockme","password":"wrong-pw"}'
+done
+# locked: even the right password is refused, on REST (429 + Retry-After) and on the Flight port
+expect 429 -X POST "$REST/api/login" "${JSON[@]}" -d '{"username":"lockme","password":"lockme-pw"}'
+grep -q 'Too many failed sign-ins' /tmp/oc-body
+test -n "$(curl -s -o /dev/null -D - -X POST "$REST/api/login" "${JSON[@]}" \
+	-d '{"username":"lockme","password":"lockme-pw"}' | grep -i '^retry-after:')"
+expect 429 "$REST/api/session" -u lockme:lockme-pw
+python3 - <<'PY'
+import base64, pyarrow.flight as flight
+client = flight.FlightClient("grpc://localhost:8815")
+auth = base64.b64encode(b"lockme:lockme-pw").decode()
+options = flight.FlightCallOptions(headers=[(b"authorization", f"Basic {auth}".encode())])
+try:
+    client.get_flight_info(flight.FlightDescriptor.for_command(b"SELECT 1"), options)
+    raise SystemExit("a locked user signed in on the Flight port")
+except flight.FlightUnauthenticatedError as e:
+    assert "Too many failed sign-ins" in str(e), e
+PY
+# other users are not affected
+expect 200 -X POST "$REST/api/login" "${JSON[@]}" -d '{"username":"alice","password":"alice-pw"}'
+grep -q 'failed sign-in for .lockme.' "$SERVER/logs/opencanard.log"
+if grep -q 'wrong-pw' "$SERVER/logs/opencanard.log"; then echo "A password was logged" >&2; exit 1; fi
+expect 200 -X DELETE "$REST/management/users/lockme" "${ADM[@]}"
+echo "Brute-force checks passed"
 
 echo "== JWT signing key (#12)"
 test -f "$SERVER/metadata/jwt.key"

@@ -38,7 +38,8 @@ not checked against a running instance.
 | `POST` | `/management/extensions/{name}/load` | admin | Loads an installed extension in the metadata database, until the server restarts. |
 | `POST` | `/management/shutdown` | any authenticated user | Stops the server process immediately. |
 
-Error responses: `401` for missing or invalid credentials, `403` when the `admin` role is required and
+Error responses: `401` for missing or invalid credentials, `429` (with `Retry-After`) after too many failed
+sign-ins, see [Brute-force protection](authentication.md#brute-force-protection), `403` when the `admin` role is required and
 missing, `400` for invalid input, `409` when something already exists, `500` for database errors.
 
 ## Authentication
@@ -131,7 +132,7 @@ curl -s -X PUT http://localhost:8084/management/users/alice/password -u admin:ch
 # {"username": "alice"}
 ```
 
-Both use the rules of user creation (not empty, at most 72 bytes). `/api/me/password` answers `400` for an invalid
+Both follow the [password policy](authentication.md#password-policy) (at least 8 characters by default, at most 72 bytes). `/api/me/password` answers `400` for an invalid
 new password or one equal to the current, and `403` when the current password is wrong. The admin call answers
 `400` for an invalid password or the caller's own account (use `/api/me/password`), `403` without the `admin`
 role and `404` for an unknown user.

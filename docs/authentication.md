@@ -373,6 +373,39 @@ queries through it with ADBC and the OpenCanard JDBC driver.
 When the proxy runs on another host, keep `opencanard.host=0.0.0.0` and use the firewall so that only the proxy
 reaches ports 8815 and 8084. `opencanard.rest.host` sets the REST interface separately when needed.
 
+## Brute-force protection
+
+Every place that checks a password shares one limiter (#26): `POST /api/login`, `Basic` credentials on
+`/management/*` and `/api/*`, and `Basic` on the Arrow Flight port. Failures on one count on the others.
+
+- **Two counters**: failed sign-ins are counted per username and per client address. After
+  `auth.max.failures` failures of one username (default 5), or `auth.max.failures.per.address` from one address
+  (default 20), within `auth.lockout.minutes` (default 15), that username or address is **locked** for
+  `auth.lockout.minutes`. While it is locked every sign-in is refused before the password is checked, even with the
+  right one. A successful sign-in clears its username's counter, not its address's.
+- **What the client sees**: the REST API answers `429 Too Many Requests` with a `Retry-After` header (seconds) and
+  *"Too many failed sign-ins. Try again in N minutes."*; the Flight port answers `UNAUTHENTICATED` with the same
+  message; the web console shows it on the sign-in page.
+- **No user enumeration**: a wrong password and an unknown user get the same answer (`401` / *Login failure*), and take
+  about the same time: for an unknown user the password is still checked against a dummy bcrypt hash. Lock-outs apply
+  to unknown usernames too.
+- **Log**: every failed and refused sign-in is logged as a warning with the username and the client address (never the
+  password); look for `[auth]`. Usernames are logged without control characters.
+- **Addresses**: on the Flight port, the address of the TCP connection. On the REST port, the same, unless
+  `auth.trust.forwarded.for=true`, which takes the first `X-Forwarded-For` value: turn it on only behind a reverse
+  proxy that sets that header, or every user behind the proxy shares the proxy's counter.
+- **Trade-off**: anyone can lock a known username (for example `admin`) for `auth.lockout.minutes` by failing on
+  purpose. Bearer tokens and sessions already open are not affected. Set `auth.max.failures=0` to rely on the
+  per-address limit alone.
+- The counters are in memory: a restart clears them, and several servers count separately.
+
+### Password policy
+
+Passwords set from the console or the REST API (new users, `PUT /api/me/password`, an admin's reset) must have at
+least `password.min.length` characters (default 8) and at most 72 bytes (bcrypt's limit), and must not be the
+bootstrap `admin.password` (`OPENCANARD_ADMIN_PASSWORD`) or one of the example passwords of the docs (`change-me`, ...).
+Passwords already stored are not checked again: users with a shorter password keep signing in until they change it.
+
 ## REST API authentication
 
 See [REST API](rest-api.md) for the endpoints. In short:
@@ -391,7 +424,7 @@ See [REST API](rest-api.md) for the endpoints. In short:
 - An admin sets a new password for another user in **Administration › Users** (**Password** button) or with
   `PUT /management/users/{username}/password`. Admins change their own password like everybody else, with the
   current one.
-- The new password follows the rules of user creation (not empty, at most 72 bytes) and is stored as a bcrypt hash.
+- The new password follows the [password policy](#password-policy) (at least `password.min.length` characters, default 8; at most 72 bytes) and is stored as a bcrypt hash.
 - The time of the change is kept in `password_changed_ms`. Every JWT issued to the user before it is refused from
   then on, on the REST API, in the web console and on the Flight port. The console that made the change gets a
   new token and stays signed in.

@@ -171,6 +171,14 @@
 		fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 			.then(function (res) {
 				if (res.status === 401) throw new Error('Wrong user name or password.');
+				if (res.status === 429) {
+					// locked after too many failed sign-ins (#26); the server says for how long
+					return res.text().then(function (text) {
+						var message = text;
+						try { message = JSON.parse(text).title || text; } catch (ignored) { /* plain text */ }
+						throw new Error(message || 'Too many failed sign-ins. Try again later.');
+					});
+				}
 				if (!res.ok) throw new Error('Sign in failed (' + res.status + ').');
 				return res.json();
 			})

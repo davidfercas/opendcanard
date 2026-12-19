@@ -15,6 +15,8 @@ import io.opencanard.user.User;
  * <li>{@code Authorization: Bearer <JWT>}, as issued by {@code POST /api/login}. A token issued before the user's
  * last password change or reset is refused.</li>
  * </ul>
+ * Basic credentials go through the brute-force protection (#26): 429 with {@code Retry-After} when locked.
+ * <p>
  * On success it stores the {@code userRoles} and {@code username} attributes in the request context,
  * which the endpoint handlers read.
  */
@@ -41,7 +43,7 @@ public class AuthMiddleware implements Handler {
 				String username = parts[0];
 				String password = parts[1];
 
-				User user = this.controller.authenticateUser(username, password);
+				User user = this.controller.authenticateUser(ctx, username, password);
 				if (user == null) {
 					throw new UnauthorizedResponse("Invalid credentials");
 				}
@@ -49,8 +51,8 @@ public class AuthMiddleware implements Handler {
 				ctx.attribute("userRoles", user.getRoles());
 				ctx.attribute("username", user.getUsername());
 
-			} catch (UnauthorizedResponse e) {
-				throw e;
+			} catch (io.javalin.http.HttpResponseException e) {
+				throw e; // 401, or 429 when locked after too many failures (#26)
 			} catch (Exception e) {
 				throw new UnauthorizedResponse("Invalid Authorization header");
 			}

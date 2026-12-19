@@ -11,7 +11,6 @@ import org.apache.arrow.flight.auth2.CallHeaderAuthenticator;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBConnection;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import io.opencanard.user.User;
 import io.opencanard.user.UserRepository;
@@ -20,18 +19,23 @@ import io.opencanard.user.UserRepository;
  * Checks {@code Authorization: Basic} credentials of an Arrow Flight call against {@code opencanard_users}
  * (BCrypt). It sits behind {@link FlightAuthenticator}, which handles the Bearer tokens; any header it cannot
  * check is refused with {@code UNAUTHENTICATED}, never with an internal error.
+ * <p>
+ * Failed sign-ins count in the {@link LoginLimiter} shared with the REST API (#26): a locked username or client
+ * address is refused before the password is checked.
  */
 public class OpenCanardAuthenticator implements CallHeaderAuthenticator {
 
 	private static final Logger logger = LogManager.getLogger(OpenCanardAuthenticator.class);
 
 	private static final String BASIC = "Basic ";
-	private static final BCryptPasswordEncoder ENCODER = new BCryptPasswordEncoder();
+	private static final String CHANNEL = "Arrow Flight";
 
 	private final Connection metadatadb;
+	private final LoginLimiter limiter;
 
-	public OpenCanardAuthenticator(Connection metadatadb) {
+	public OpenCanardAuthenticator(Connection metadatadb, LoginLimiter limiter) {
 		this.metadatadb = metadatadb;
+		this.limiter = limiter;
 	}
 
 	@Override
@@ -63,6 +67,14 @@ public class OpenCanardAuthenticator implements CallHeaderAuthenticator {
 			throw unauthenticated("Malformed Basic credentials");
 		}
 
+		String address = FlightRemoteAddress.current();
+		try {
+			limiter.check(username, address);
+		} catch (LoginLimiter.LockedOutException e) {
+			limiter.refused(username, address, CHANNEL);
+			throw unauthenticated(e.getMessage());
+		}
+
 		User user;
 		try (Connection c = ((DuckDBConnection) metadatadb).duplicate()) {
 			user = new UserRepository().getUser(c, username);
@@ -72,10 +84,12 @@ public class OpenCanardAuthenticator implements CallHeaderAuthenticator {
 			logger.error("[flight-auth] cannot look up user '{}'", username, e);
 			throw unauthenticated("Internal error during login");
 		}
-		// same answer for an unknown user and a wrong password
-		if (user == null || password.isEmpty() || !ENCODER.matches(password, user.getPasswordHash())) {
+		// same answer, and about the same time, for an unknown user and a wrong password
+		if (!Passwords.matches(user, password)) {
+			limiter.failed(username, address, CHANNEL);
 			throw unauthenticated("Login failure: Wrong user/password");
 		}
+		limiter.succeeded(username);
 		return () -> username;
 	}
 

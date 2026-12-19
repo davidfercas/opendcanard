@@ -212,8 +212,13 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		this.allocator = allocator;
 		// Basic credentials (checked against opencanard_users), the Bearer token handed out after a Basic call, or
 		// the JWT of the REST login; anything else is UNAUTHENTICATED. See FlightAuthenticator.
+		// One brute-force limiter for the Flight port and the REST API (#26)
+		io.opencanard.auth.LoginLimiter loginLimiter = io.opencanard.auth.LoginLimiter.fromProperties(Config::get);
 		FlightServer.Builder flightBuilder = FlightServer.builder(this.allocator, location, this)
-				.headerAuthenticator(new FlightAuthenticator(this.metadatadb));
+				.headerAuthenticator(new FlightAuthenticator(this.metadatadb, loginLimiter))
+				// the client's address, for the per-address limit
+				.transportHint(io.opencanard.auth.FlightRemoteAddress.BUILDER_CONSUMER_HINT,
+						io.opencanard.auth.FlightRemoteAddress.builderConsumer());
 		if (tls.isEnabled()) {
 			flightBuilder.useTls(tls.certChainStream(), tls.keyStream());
 			if (tls.isClientAuthRequired()) {
@@ -234,6 +239,9 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		applyServerSettings(new java.util.ArrayList<>());
 		this.settings.addListener(this::applyServerSettings);
 		UserService userService = new UserService(this.metadatadb, this.userDatabases, ADMIN_USER);
+		// #26: minimum length, and never the bootstrap admin password nor the documented example passwords
+		userService.setPasswordPolicy(Config.getInt("password.min.length", UserService.DEFAULT_MIN_PASSWORD_LENGTH),
+				java.util.List.of(ADMIN_PASSWORD, "change-me", "admin", "password", "opencanard"));
 		StorageService storageService;
 		try {
 			// key: env OPENCANARD_STORAGE_KEY, property opencanard.storage.key, or the file metadata/storage.key
@@ -264,7 +272,8 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 				serverVersion());
 		this.restApi = new RestApiServer(this.duckdb, this.metadatadb, userService, this.userConnections,
 				storageService, this.runningQueries, this.settings, restHost(),  Config.getInt("opencanard.rest.port"),
-				tls.isRestEnabled() ? tls : null);
+				tls.isRestEnabled() ? tls : null, loginLimiter,
+				Boolean.parseBoolean(String.valueOf(Config.get("auth.trust.forwarded.for")).trim()));
 	}
 
 	/**

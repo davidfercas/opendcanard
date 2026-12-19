@@ -243,8 +243,8 @@ When it ends, the pop-up shows the time it took and the rows of each table, and 
 
 **Preferences** opens a pop-up with two tabs:
 
-- **Change password**: your current password and the new one twice. The new one follows the rules of user creation
-  (at most 72 bytes). Your other sessions end, and every JWT issued to you before stops working; this console stays
+- **Change password**: your current password and the new one twice. The new one follows the
+  [password policy](authentication.md#password-policy) (at least 8 characters by default, at most 72 bytes). Your other sessions end, and every JWT issued to you before stops working; this console stays
   signed in.
 - **Appearance**: *Light*, *Dark* or *Same as system*. It applies at once and is kept in this browser, like the
   theme button of the top bar.

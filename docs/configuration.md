@@ -42,6 +42,11 @@ installation directory themselves.
 | `opencanard.storage.key` | *(not set)* | Passphrase that encrypts the S3 secret keys kept in the metadata database. When not set, a random key is created in `conf/storage.key` on the first start. |
 | `jwt.secret` | *(not set)* | Key that signs the JWTs of the REST login, at least 32 bytes. When not set (and `OPENCANARD_JWT_SECRET` is not set either), a random key is created in `metadata/jwt.key` on the first start. See [JWT signing key](authentication.md#jwt-signing-key). |
 | `jwt.expiry.minutes` | `60` | Lifetime of a JWT, in minutes. |
+| `auth.max.failures` | `5` | Failed sign-ins of one username before it is locked for `auth.lockout.minutes`; `0` turns the per-username limit off. See [Brute-force protection](authentication.md#brute-force-protection). |
+| `auth.max.failures.per.address` | `20` | Failed sign-ins from one client address before it is locked; `0` turns the per-address limit off. |
+| `auth.lockout.minutes` | `15` | How long a lock lasts, and how long a failed sign-in is remembered. |
+| `auth.trust.forwarded.for` | `false` | `true` takes the client address of REST sign-ins from the first `X-Forwarded-For` value. Only behind a reverse proxy that sets it: otherwise a client can make up its address. |
+| `password.min.length` | `8` | Shortest password, in characters, accepted when a user is created or a password changed or reset. |
 | `console.history.size` | `10` | Past queries kept per user in the web console's **History** (0 turns it off, at most 100). |
 | `sandbox.allowed.directories` | *(not set)* | Comma-separated directories (absolute paths) or URL prefixes that the queries of every non-admin user may read and write, besides its own database and S3 storages, for example `/data/events/`. Everything else is refused, see [DuckDB sandbox](authentication.md#duckdb-sandbox). SQLite [sources](web-console.md#database-sources) must be inside one of these directories. |
 | `duckdb.memory_limit` | *(not set: 80% of the RAM)* | Most memory each database may use, such as `4GB` or `50%`. See [Resource limits](#resource-limits). |
