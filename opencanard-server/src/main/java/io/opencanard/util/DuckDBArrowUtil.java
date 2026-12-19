@@ -202,6 +202,9 @@ public final class DuckDBArrowUtil {
 								.toRuntimeException());
 					} else {
 						logger.error("Flight server error", e);
+						if (query != null) {
+							query.markFailed();
+						}
 						listener.error(CallStatus.INTERNAL.withCause(e).withDescription(e.getMessage())
 								.toRuntimeException());
 					}

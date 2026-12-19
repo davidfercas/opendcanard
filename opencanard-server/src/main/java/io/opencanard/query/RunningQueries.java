@@ -44,16 +44,23 @@ public class RunningQueries implements AutoCloseable {
 	static final int MAX_SQL = 4000;
 
 	public enum Source {
-		CONSOLE("Console"), FLIGHT("Arrow Flight"), FLIGHT_SQL("Arrow Flight SQL");
+		CONSOLE("Console", "console"), FLIGHT("Arrow Flight", "flight"), FLIGHT_SQL("Arrow Flight SQL", "flight_sql");
 
 		private final String label;
+		private final String metric;
 
-		Source(String label) {
+		Source(String label, String metric) {
 			this.label = label;
+			this.metric = metric;
 		}
 
 		public String label() {
 			return label;
+		}
+
+		/** The value of the {@code protocol} label in the metrics and the audit log (#29). */
+		public String metric() {
+			return metric;
 		}
 	}
 
@@ -71,8 +78,13 @@ public class RunningQueries implements AutoCloseable {
 		private final Source source;
 		private final String sql;
 		private final Instant started = Instant.now();
+		private final long startedNanos = System.nanoTime();
+		/** The SQL as given (up to {@link #MAX_SQL} characters), for the audit log. */
+		private final String fullSql;
 		private Statement current;
 		private boolean finished;
+		/** The query ended with an error (#29). */
+		private boolean failed;
 		private String cancelledBy;
 		/** The time limit, in seconds, the query was cancelled for; 0 when it was not cancelled by the timeout. */
 		private long timedOutAfter;
@@ -82,6 +94,23 @@ public class RunningQueries implements AutoCloseable {
 			this.login = login;
 			this.source = source;
 			this.sql = sql.length() > MAX_SQL ? sql.substring(0, MAX_SQL) + "…" : sql;
+			this.fullSql = this.sql;
+		}
+
+		/** Call when the query fails (an error that is not a cancel), before {@link RunningQueries#finish}. */
+		public synchronized void markFailed() {
+			failed = true;
+		}
+
+		/** How the query ended, for the metrics and the audit log: ok, error, cancelled or timeout. */
+		synchronized String outcome() {
+			if (timedOutAfter > 0) {
+				return "timeout";
+			}
+			if (cancelledBy != null) {
+				return "cancelled";
+			}
+			return failed ? "error" : "ok";
 		}
 
 		public String getId() {
@@ -134,7 +163,11 @@ public class RunningQueries implements AutoCloseable {
 		 * Other errors are returned as they are.
 		 */
 		public SQLException explain(SQLException e) {
-			return isCancelled() ? cancelledException() : e;
+			if (isCancelled()) {
+				return cancelledException();
+			}
+			markFailed();
+			return e;
 		}
 
 		private synchronized boolean cancel(String by) {
@@ -244,7 +277,12 @@ public class RunningQueries implements AutoCloseable {
 	 * @throws QueryLimitException when the user, or the server, already runs the maximum number of queries
 	 */
 	public synchronized Query start(String login, Source source, String sql, String requestedId) {
-		checkConcurrency(login);
+		try {
+			checkConcurrency(login);
+		} catch (QueryLimitException e) {
+			io.opencanard.metrics.Metrics.get().queryRefused(source.metric());
+			throw e;
+		}
 		String id = requestedId != null && CLIENT_ID.matcher(requestedId).matches() ? requestedId : null;
 		while (true) {
 			String candidate = id != null ? id : UUID.randomUUID().toString();
@@ -290,7 +328,14 @@ public class RunningQueries implements AutoCloseable {
 			return;
 		}
 		q.markFinished();
-		running.remove(q.getId(), q);
+		if (running.remove(q.getId(), q)) {
+			// once per query (#29)
+			long nanos = System.nanoTime() - q.startedNanos;
+			String outcome = q.outcome();
+			io.opencanard.metrics.Metrics.get().queryFinished(q.source.metric(), outcome, nanos);
+			io.opencanard.metrics.AuditLog.query(q.login, q.source.metric(), outcome, nanos / 1_000_000, -1,
+					q.fullSql);
+		}
 	}
 
 	/** The queries {@code login} may see, oldest first. */

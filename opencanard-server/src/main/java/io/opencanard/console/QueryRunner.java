@@ -98,6 +98,9 @@ public final class QueryRunner {
 				if (query != null && query.isCancelled()) {
 					throw query.cancelledException();
 				}
+				if (query != null) {
+					query.markFailed();
+				}
 				if (statements.size() > 1) {
 					throw new SQLException("Statement " + (i + 1) + " of " + statements.size() + " failed: " + e.getMessage(),
 							e.getSQLState(), e);
