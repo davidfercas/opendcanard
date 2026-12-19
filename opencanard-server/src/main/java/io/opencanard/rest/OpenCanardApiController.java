@@ -141,8 +141,52 @@ public class OpenCanardApiController {
 	public void shutdown(io.javalin.http.Context ctx) {
 		requireAdmin(ctx);
 		logger.info("Shutdown requested by '{}'", (Object) ctx.attribute("username"));
+		io.opencanard.metrics.AuditLog.shutdown(ctx.attribute("username"), ctx.ip());
 		ctx.result("Shutting down...");
 		System.exit(0);
+	}
+
+	/** Counts a REST sign-in with a password in the metrics and writes it to the audit log (#29). */
+	static void recordLogin(String username, String address, boolean success) {
+		io.opencanard.metrics.Metrics.get().login("rest", success);
+		io.opencanard.metrics.AuditLog.login("rest", username, address, success);
+	}
+
+	/**
+	 * Readiness (#29): 200 when the metadata database answers and the Flight server has started, otherwise 503.
+	 * {@code /health} only says the process is alive.
+	 */
+	@io.javalin.openapi.OpenApi(path = "/ready", methods = io.javalin.openapi.HttpMethod.GET,
+			summary = "Is the server ready for queries",
+			description = "200 {status: READY} when the metadata database answers and the Arrow Flight server has "
+					+ "started; 503 {status: NOT_READY, reason} otherwise. No authentication.",
+			responses = { @io.javalin.openapi.OpenApiResponse(status = "200"),
+					@io.javalin.openapi.OpenApiResponse(status = "503") })
+	public void handleReady(io.javalin.http.Context ctx) {
+		String reason = null;
+		if (!flightStarted.getAsBoolean()) {
+			reason = "The Arrow Flight server has not started";
+		} else {
+			try (Connection c = ((org.duckdb.DuckDBConnection) metadatadb).duplicate();
+					Statement st = c.createStatement();
+					ResultSet rs = st.executeQuery("SELECT 1")) {
+				rs.next();
+			} catch (Exception e) {
+				reason = "The metadata database does not answer: " + e.getMessage();
+			}
+		}
+		if (reason == null) {
+			ctx.json(Map.of("status", "READY"));
+		} else {
+			ctx.status(503).json(Map.of("status", "NOT_READY", "reason", reason));
+		}
+	}
+
+	/** Set by the server once the Flight port listens; until then {@link #handleReady} answers 503. */
+	private volatile java.util.function.BooleanSupplier flightStarted = () -> false;
+
+	public void setFlightStarted(java.util.function.BooleanSupplier started) {
+		this.flightStarted = started;
 	}
 
 	/** The user as stored in the metadata database now, or {@code null} if it does not exist (any more). */
@@ -191,6 +235,7 @@ public class OpenCanardApiController {
         String username = body.get("username");
         String password = body.get("password");
         User user = authenticateUser(username, password);
+        recordLogin(username, ctx.ip(), user != null);
        
         if (user != null) {
             // Generate the token

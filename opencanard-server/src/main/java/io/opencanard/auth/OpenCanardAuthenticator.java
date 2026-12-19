@@ -74,8 +74,12 @@ public class OpenCanardAuthenticator implements CallHeaderAuthenticator {
 		}
 		// same answer for an unknown user and a wrong password
 		if (user == null || password.isEmpty() || !ENCODER.matches(password, user.getPasswordHash())) {
+			io.opencanard.metrics.Metrics.get().login("flight", false);
+			io.opencanard.metrics.AuditLog.login("flight", username, null, false);
 			throw unauthenticated("Login failure: Wrong user/password");
 		}
+		io.opencanard.metrics.Metrics.get().login("flight", true);
+		io.opencanard.metrics.AuditLog.login("flight", username, null, true);
 		return () -> username;
 	}
 

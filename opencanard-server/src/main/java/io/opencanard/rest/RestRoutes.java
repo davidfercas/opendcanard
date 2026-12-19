@@ -51,6 +51,44 @@ public class RestRoutes {
 		return index;
 	}
 
+	/**
+	 * {@code GET /metrics}: off with {@code metrics.enabled=false} (404). Otherwise it needs the bearer token of
+	 * {@code metrics.token}, for Prometheus, or the credentials of an admin.
+	 */
+	private void metrics(io.javalin.http.Context ctx) throws Exception {
+		if ("false".equalsIgnoreCase(String.valueOf(io.opencanard.conf.Config.get("metrics.enabled")).trim())) {
+			throw new io.javalin.http.NotFoundResponse("Metrics are turned off (metrics.enabled=false)");
+		}
+		String token = io.opencanard.conf.Config.get("metrics.token");
+		String header = ctx.header("Authorization");
+		boolean tokenOk = token != null && !token.isBlank() && header != null && java.security.MessageDigest.isEqual(
+				("Bearer " + token.trim()).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+				header.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		if (!tokenOk) {
+			authMiddleware.handle(ctx);
+			java.util.List<String> roles = ctx.attribute("userRoles");
+			if (roles == null || !roles.contains("admin")) {
+				throw new io.javalin.http.ForbiddenResponse("The metrics need the admin role or the metrics token");
+			}
+		}
+		ctx.contentType("text/plain; version=0.0.4; charset=utf-8");
+		ctx.result(io.opencanard.metrics.Metrics.get().render());
+	}
+
+	/** Writes a change made through the REST API to the audit log: not reads, queries or sign-ins. */
+	static void auditChange(io.javalin.http.Context ctx) {
+		String method = ctx.method().name();
+		if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
+			return;
+		}
+		String path = ctx.path();
+		if (path.startsWith("/api/login") || path.startsWith("/api/query") || path.startsWith("/api/queries")) {
+			return; // sign-ins and queries have their own audit events
+		}
+		io.opencanard.metrics.AuditLog.adminChange(ctx.attribute("username"), ctx.ip(), method, path,
+				ctx.statusCode());
+	}
+
 	public void register(RoutesConfig routes) {
 
 		// PUBLIC LOGIN: exchange credentials for a token
@@ -59,8 +97,16 @@ public class RestRoutes {
 		// MIDDLEWARE: every management route requires Basic credentials or a Bearer token
 		routes.before("/management/*", authMiddleware);
 
-		// PUBLIC
+		// PUBLIC: liveness and readiness (#29)
 		routes.get("/health", controller::handleHealthCheck);
+		routes.get("/ready", controller::handleReady);
+
+		// METRICS (#29): Prometheus text format, for an admin or with Authorization: Bearer <metrics.token>
+		routes.get("/metrics", this::metrics);
+
+		// AUDIT (#29): every change made through the API, after it ran (request bodies are never logged)
+		routes.after("/management/*", RestRoutes::auditChange);
+		routes.after("/api/*", RestRoutes::auditChange);
 
 		// WEB CONSOLE: the page itself is static (see RestApiServer); its API needs a login, any role
 		routes.get("/", ctx -> ctx.redirect("/opencanard-console/"));

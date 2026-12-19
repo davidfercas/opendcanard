@@ -14,6 +14,8 @@ not checked against a running instance.
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/health` | none | Returns `{"status": "UP", "engine": "DuckDB"}`. |
+| `GET` | `/ready` | none | `200` once the Flight server has started and the metadata database answers, `503` otherwise. See [Monitoring](monitoring.md). |
+| `GET` | `/metrics` | admin or `metrics.token` | Prometheus metrics. See [Monitoring](monitoring.md). |
 | `POST` | `/api/login` | none | Exchanges a username and password for a JWT. |
 | `GET` | `/management/databases` | admin | Lists the databases attached to the DuckDB engine (`PRAGMA show_databases`). |
 | `GET` | `/management/schemas` | admin | Lists the schemas of the engine (rows of `duckdb_schemas()`). |

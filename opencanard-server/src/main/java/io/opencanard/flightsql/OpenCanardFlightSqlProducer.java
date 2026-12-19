@@ -1024,6 +1024,9 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 
 	/** The Flight error to send for {@code e}; a cancelled query becomes CANCELLED with a clear message. */
 	static FlightRuntimeException status(Exception e, RunningQueries.Query query) {
+		if (query != null && !query.isCancelled()) {
+			query.markFailed(); // for the metrics and the audit log (#29)
+		}
 		if (e instanceof FlightRuntimeException) {
 			return (FlightRuntimeException) e;
 		}
