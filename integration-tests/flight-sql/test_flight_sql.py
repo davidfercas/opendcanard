@@ -546,7 +546,8 @@ def test_results_over_the_row_limit_are_stopped():
                 query(conn, "SELECT * FROM range(100000)")
         # OpenCanard's own protocol
         assert run(basic(ALICE), b"SELECT * FROM range(500)").num_rows == 500
-        with pytest.raises(flight.FlightError, match="the most an administrator allows per result"):
+        # pyarrow reports RESOURCE_EXHAUSTED during a DoGet as ArrowInvalid, not as a FlightError
+        with pytest.raises(Exception, match="the most an administrator allows per result"):
             run(basic(ALICE), b"SELECT * FROM range(100000)")
     finally:
         rest("PUT", "/management/settings", {"values": {"max_result_rows": ""}}, auth=ADMIN)
