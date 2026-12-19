@@ -2,7 +2,7 @@ name: Release
 
 # Push a tag vX.Y.Z (matching <version> in pom.xml) to build, test and publish a release:
 #   git tag v0.1.0 && git push origin v0.1.0
-# Publishes a GitHub release with the server zip, the JDBC driver, the DBeaver plugin and their checksums,
+# Publishes a GitHub release with the server zip, the JDBC driver, the DBeaver plugin, a CycloneDX SBOM and their checksums,
 # and the Docker image ghcr.io/<owner>/opencanard:<version> (and :latest for non-prerelease versions).
 # Run it by hand (workflow_dispatch) for a dry run: everything is built and tested, nothing is published.
 
@@ -50,7 +50,7 @@ jobs:
 
       - name: Install test clients
         run: |
-          pip install adbc-driver-flightsql adbc-driver-manager pyarrow pytest
+          pip install -r integration-tests/flight-sql/requirements.txt
           command -v nginx || { sudo apt-get update -q && sudo apt-get install -y -q nginx; }
 
       - name: Integration tests
@@ -61,9 +61,13 @@ jobs:
       - name: DBeaver plugin
         run: bash opencanard-dbeaver-connector/build.sh
 
+      - name: SBOM (CycloneDX)
+        run: mvn -B -ntp org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom
+
       - name: Collect release files
         run: |
           mkdir dist
+          cp target/bom.json "dist/opencanard-$VERSION-sbom.cdx.json"
           cp opencanard-server/target/opencanard.zip "dist/opencanard-$VERSION.zip"
           cp "opencanard-jdbc-driver/target/opencanard-jdbc-driver-$VERSION-all.jar" dist/
           cp opencanard-dbeaver-connector/target/org.opencanard.dbeaver.connector_*.jar dist/

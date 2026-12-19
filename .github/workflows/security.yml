@@ -1,0 +1,108 @@
+name: Security
+
+# Supply-chain checks (#31):
+#  - osv-scanner: known vulnerabilities in the Maven and pip dependencies (transitive included), from the manifests.
+#  - Trivy: known vulnerabilities in the built Docker image (base image OS packages, the JRE and every bundled jar).
+# Both fail the job on HIGH or CRITICAL findings. The weekly run catches new CVEs in code that has not changed.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OSV_SCANNER_VERSION: v2.8.0
+
+jobs:
+  dependencies:
+    name: Dependency vulnerabilities (osv-scanner)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install osv-scanner
+        run: |
+          curl -sSfL -o /usr/local/bin/osv-scanner \
+            "https://github.com/google/osv-scanner/releases/download/$OSV_SCANNER_VERSION/osv-scanner_linux_amd64"
+          chmod +x /usr/local/bin/osv-scanner
+          osv-scanner --version
+
+      - name: Scan
+        run: |
+          # exit 0: nothing found, 1: vulnerabilities found, anything else: the scan itself failed
+          set +e
+          osv-scanner scan source --recursive --format json --output osv.json .
+          rc=$?
+          set -e
+          if [ "$rc" -gt 1 ]; then
+            echo "osv-scanner failed (exit $rc)" >&2
+            exit "$rc"
+          fi
+          osv-scanner scan source --recursive --format table . || true
+
+      - name: Fail on HIGH or CRITICAL
+        run: |
+          # max_severity is the highest CVSS score in each group of aliases; >= 7.0 is HIGH or CRITICAL
+          jq -r '
+            .results[]?.packages[]? | .package as $p | .groups[]?
+            | select(((.max_severity // "") | tonumber? // 0) >= 7)
+            | "\($p.name) \($p.version): \(.ids | join(", ")) (CVSS \(.max_severity))"
+          ' osv.json > high.txt
+          if [ -s high.txt ]; then
+            echo "::error::HIGH or CRITICAL vulnerabilities in dependencies:"
+            cat high.txt
+            exit 1
+          fi
+          echo "No HIGH or CRITICAL vulnerabilities in dependencies"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: osv-report
+          path: osv.json
+          if-no-files-found: ignore
+
+  image:
+    name: Docker image vulnerabilities (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write   # upload results to the Security tab
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t opencanard:scan .
+
+      - name: Trivy report for the Security tab
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: opencanard:scan
+          format: sarif
+          output: trivy.sarif
+          ignore-unfixed: true
+
+      - uses: github/codeql-action/upload-sarif@v4
+        # pull requests from forks get no write token, so they skip the upload (the scan below still runs)
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-image
+
+      - name: Fail on HIGH or CRITICAL
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: opencanard:scan
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+          skip-setup-trivy: true

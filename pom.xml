@@ -28,14 +28,22 @@
 	<properties>
 		<java.version>17</java.version>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-		<arrow.version>18.3.0</arrow.version>
-		<log4j.version>2.20.0</log4j.version>
-		<javalin.version>7.2.2</javalin.version>
+		<arrow.version>20.0.0</arrow.version>
+		<log4j.version>2.26.1</log4j.version>
+		<javalin.version>7.3.0</javalin.version>
 	</properties>
 
 	<!-- Versions shared by the modules. Modules declare dependencies without a version. -->
 	<dependencyManagement>
 		<dependencies>
+			<!-- Jackson: one version for every module (Javalin, Swagger and the server pull in different ones) -->
+			<dependency>
+				<groupId>com.fasterxml.jackson</groupId>
+				<artifactId>jackson-bom</artifactId>
+				<version>2.23.0</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
 			<!-- Apache Arrow -->
 			<dependency>
 				<groupId>org.apache.arrow</groupId>
@@ -97,7 +105,7 @@
 			<dependency>
 				<groupId>org.springframework.security</groupId>
 				<artifactId>spring-security-crypto</artifactId>
-				<version>6.2.0</version>
+				<version>7.2.1</version>
 			</dependency>
 		</dependencies>
 	</dependencyManagement>
@@ -112,6 +120,18 @@
 					<configuration>
 						<source>${java.version}</source>
 						<target>${java.version}</target>
+					</configuration>
+				</plugin>
+				<!-- CycloneDX SBOM, attached to each release (#31):
+				     mvn org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom  ->  target/bom.json -->
+				<plugin>
+					<groupId>org.cyclonedx</groupId>
+					<artifactId>cyclonedx-maven-plugin</artifactId>
+					<version>2.9.3</version>
+					<configuration>
+						<outputFormat>json</outputFormat>
+						<outputName>bom</outputName>
+						<includeTestScope>false</includeTestScope>
 					</configuration>
 				</plugin>
 			</plugins>

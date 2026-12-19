@@ -20,8 +20,8 @@ tag `vX.Y.Z` is pushed. For a release of version `X.Y.Z`:
 The workflow refuses a tag that does not match the version in `pom.xml`. It runs the integration tests
 (including the TLS reverse-proxy test), then publishes:
 
-- a GitHub release with `opencanard-X.Y.Z.zip`, `opencanard-jdbc-driver-X.Y.Z-all.jar`, the DBeaver plugin and
-  `SHA256SUMS`;
+- a GitHub release with `opencanard-X.Y.Z.zip`, `opencanard-jdbc-driver-X.Y.Z-all.jar`, the DBeaver plugin, the
+  CycloneDX SBOM `opencanard-X.Y.Z-sbom.cdx.json` (every Maven dependency, transitive included) and `SHA256SUMS`;
 - the Docker image `ghcr.io/<owner>/opencanard:X.Y.Z`, and `:latest`.
 
 A version with a suffix (`0.2.0-rc1`, tag `v0.2.0-rc1`) is published as a prerelease and does not move `latest`.

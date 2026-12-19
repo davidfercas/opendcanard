@@ -48,7 +48,7 @@ It exposes SQL execution over [Apache Arrow Flight](https://arrow.apache.org/doc
 | [`docs/`](docs) | Configuration, authentication, REST API and client guides. |
 | [`resources/`](resources) | Logo and icons. |
 
-Both modules are built from the parent [`pom.xml`](pom.xml) (Java 17, Apache Arrow 18.3.0).
+Both modules are built from the parent [`pom.xml`](pom.xml) (Java 17, Apache Arrow 20.0.0).
 
 ## Getting started
 

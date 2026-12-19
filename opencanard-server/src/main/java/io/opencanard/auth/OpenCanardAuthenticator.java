@@ -72,8 +72,10 @@ public class OpenCanardAuthenticator implements CallHeaderAuthenticator {
 			logger.error("[flight-auth] cannot look up user '{}'", username, e);
 			throw unauthenticated("Internal error during login");
 		}
-		// same answer for an unknown user and a wrong password
-		if (user == null || password.isEmpty() || !ENCODER.matches(password, user.getPasswordHash())) {
+		// same answer for an unknown user and a wrong password. BCrypt rejects passwords over 72 bytes (no stored
+		// password is longer), so those are a wrong password too rather than an internal error.
+		if (user == null || password.isEmpty() || password.getBytes(StandardCharsets.UTF_8).length > 72
+				|| !ENCODER.matches(password, user.getPasswordHash())) {
 			throw unauthenticated("Login failure: Wrong user/password");
 		}
 		return () -> username;

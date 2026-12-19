@@ -33,9 +33,15 @@ RUN apt-get update \
 FROM eclipse-temurin:17-jre
 
 # curl: the HEALTHCHECK below speaks HTTPS when tls.enabled=true
+# upgrade: security fixes published after the base image was built (the Trivy scan in CI checks this)
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble
+
+# pebble (removed above) is the Ubuntu base image's service manager. OpenCanard does not use it (start.sh is the
+# entrypoint), and its bundled Go runtime carries HIGH advisories that the base image has not fixed yet.
 
 RUN groupadd --system --gid 10001 opencanard \
     && useradd --system --uid 10001 --gid opencanard \

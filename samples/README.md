@@ -46,7 +46,7 @@ java -cp opencanard-jdbc-driver/target/opencanard-jdbc-driver-0.1-all.jar \
 
 ```bash
 java --add-opens=java.base/java.nio=ALL-UNNAMED \
-     -cp flight-sql-jdbc-driver-18.3.0.jar \
+     -cp flight-sql-jdbc-driver-20.0.0.jar \
      samples/java/SelectOne.java flightsql localhost 8815 admin change-me
 ```
 

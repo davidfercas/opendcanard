@@ -390,6 +390,11 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 					logger.info("[metadata-init] user '{}' already exists, skipping insert (password left untouched)",
 							ADMIN_USER);
 				} else {
+					// BCrypt takes at most 72 bytes; longer passwords are refused instead of being cut silently
+					if (ADMIN_PASSWORD.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72) {
+						throw new IllegalStateException(
+								"admin.password (OPENCANARD_ADMIN_PASSWORD) must be at most 72 bytes");
+					}
 					// The password is never logged, only the hash algorithm prefix and length
 					String passwordHash = new BCryptPasswordEncoder().encode(ADMIN_PASSWORD);
 					logger.info("[metadata-init] password hashed with BCrypt (prefix={}, length={})",
