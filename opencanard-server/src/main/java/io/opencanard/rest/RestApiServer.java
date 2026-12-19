@@ -37,6 +37,7 @@ public class RestApiServer implements AutoCloseable {
 	private final String host;
 	private final int port;
 	private final boolean https;
+	private final OpenCanardApiController controller;
 
 	/**
 	 * @param host interface to listen on ({@code opencanard.rest.host}, else {@code opencanard.host}); {@code null}
@@ -51,6 +52,7 @@ public class RestApiServer implements AutoCloseable {
 		this.https = tls != null;
 
 		OpenCanardApiController controller = new OpenCanardApiController(duckdb, metadatadb, userService);
+		this.controller = controller;
 		RestRoutes routes = new RestRoutes(controller, new ConsoleController(userConnections, runningQueries,
 				io.opencanard.conf.Config.getInt("console.history.size", ConsoleController.DEFAULT_HISTORY_SIZE)),
 				new StorageController(storageService, userConnections), new AdminController(metadatadb, userService),
@@ -131,6 +133,11 @@ public class RestApiServer implements AutoCloseable {
 		connector.setHost(host);
 		connector.setPort(port);
 		return connector;
+	}
+
+	/** For {@code GET /ready}: whether the Arrow Flight server has started (#29). */
+	public void setFlightStarted(java.util.function.BooleanSupplier started) {
+		controller.setFlightStarted(started);
 	}
 
 	public void start() {

@@ -95,6 +95,20 @@ test -z "$(find "$SERVER" -name admin2.duckdb)"
 expect 401 "$REST/management/roles" -u admin2:admin2-pw
 echo "Users and roles checks passed"
 
+echo "== Readiness, metrics and audit log (#29)"
+expect 200 "$REST/ready"
+grep -q READY /tmp/oc-body
+expect 401 "$REST/metrics"
+expect 403 "$REST/metrics" -u bob:bob-pw
+expect 200 "$REST/metrics" "${ADM[@]}"
+grep -q '^opencanard_logins_total{channel="rest",result="failure"}' /tmp/oc-body
+grep -q '^opencanard_running_queries ' /tmp/oc-body
+grep -q '^jvm_memory_used_bytes{area="heap"}' /tmp/oc-body
+grep -q '"event":"login","channel":"rest","user":"admin2"' "$SERVER/logs/audit.log"
+grep -q '"event":"admin","user":"admin","address":"[^"]*","method":"POST","path":"/management/users"' "$SERVER/logs/audit.log"
+if grep -q 'admin2-pw' "$SERVER/logs/audit.log"; then echo "A password reached the audit log" >&2; exit 1; fi
+echo "Observability checks passed"
+
 echo "== JWT signing key (#12)"
 test -f "$SERVER/metadata/jwt.key"
 if [ "$(uname)" != "Darwin" ]; then test "$(stat -c %a "$SERVER/metadata/jwt.key")" = 600; fi
@@ -122,6 +136,10 @@ export OC_JWT_SECRET="$(cat "$SERVER/metadata/jwt.key")"
 # the sandbox tests (#24) try absolute paths inside the server directory
 export OC_SERVER_DIR="$SERVER"
 python3 -m pytest -q "$HERE/test_flight_sql.py"
+# every query of the tests above is counted and audited (#29)
+curl -sf "$REST/metrics" -u admin:admin-pw | grep -q '^opencanard_queries_total{protocol="flight_sql",status="ok"}'
+curl -sf "$REST/metrics" -u admin:admin-pw | grep -q '^opencanard_query_duration_seconds_count{protocol="flight"}'
+grep -q '"event":"query","user":"alice","protocol":"flight_sql"' "$SERVER/logs/audit.log"
 
 echo "== Apache Arrow Flight SQL JDBC driver"
 java --add-opens=java.base/java.nio=ALL-UNNAMED -cp "$SERVER/lib/external/*" \

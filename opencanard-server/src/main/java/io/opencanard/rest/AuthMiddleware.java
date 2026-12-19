@@ -42,6 +42,7 @@ public class AuthMiddleware implements Handler {
 				String password = parts[1];
 
 				User user = this.controller.authenticateUser(username, password);
+				OpenCanardApiController.recordLogin(username, ctx.ip(), user != null);
 				if (user == null) {
 					throw new UnauthorizedResponse("Invalid credentials");
 				}

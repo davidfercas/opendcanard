@@ -80,6 +80,8 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 	private final ServerSettings settings;
 	// Arrow Flight SQL requests (ADBC, Flight SQL JDBC/ODBC drivers) go here; raw SQL commands stay in this class
 	private final OpenCanardFlightSqlProducer flightSql;
+	// GET /ready answers 503 until the Flight port listens (#29)
+	private volatile boolean flightStarted;
 	
 	
 	
@@ -265,6 +267,24 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 		this.restApi = new RestApiServer(this.duckdb, this.metadatadb, userService, this.userConnections,
 				storageService, this.runningQueries, this.settings, restHost(),  Config.getInt("opencanard.rest.port"),
 				tls.isRestEnabled() ? tls : null);
+		this.restApi.setFlightStarted(() -> flightStarted);
+		registerMetrics();
+	}
+
+	/** The gauges of GET /metrics that read the server's state, and the audit log settings (#29). */
+	private void registerMetrics() {
+		io.opencanard.metrics.Metrics metrics = io.opencanard.metrics.Metrics.get();
+		metrics.gauge("opencanard_running_queries", "Queries running now (console, Arrow Flight, Flight SQL).",
+				runningQueries::size);
+		metrics.gauge("opencanard_arrow_allocated_bytes", "Memory held by the Arrow allocator (arrow.memory.mb).",
+				allocator::getAllocatedMemory);
+		metrics.gauge("opencanard_arrow_limit_bytes", "Limit of the Arrow allocator (arrow.memory.mb).",
+				allocator::getLimit);
+		metrics.gauge("opencanard_arrow_peak_bytes", "Most memory the Arrow allocator has held since the start.",
+				allocator::getPeakMemoryAllocation);
+		io.opencanard.metrics.AuditLog.configure(
+				io.opencanard.metrics.AuditLog.QueryText.parse(Config.get("audit.query.text")),
+				!"false".equalsIgnoreCase(String.valueOf(Config.get("audit.queries")).trim()));
 	}
 
 	/**
@@ -551,6 +571,7 @@ public class OpenCanardServer implements FlightProducer, AutoCloseable {
 	public void start() throws Exception {
 		logger.info("Starting OpenCanard Server");
 		server.start();
+		flightStarted = true;
 		System.out.println("OpenCanard Server started at " + server.getLocation());
 		logger.info("OpenCanard Server started at " + server.getLocation());
 		

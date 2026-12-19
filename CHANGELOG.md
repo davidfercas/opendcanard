@@ -38,7 +38,12 @@ before 1.0.0, a minor version may break compatibility.
   connection churn over small and large results, samples the server's memory, file descriptors, threads and
   `/metrics`, and fails on errors or file-descriptor growth; CI runs a 30-second version. Sizing guidance in
   `docs/deployment.md`. Each statement no longer creates an Arrow allocator that is never closed.
-
+- Observability (#29): `GET /metrics` in the Prometheus text format (queries by protocol and status, a latency
+  histogram, running queries, sign-ins, Arrow allocator memory, JVM and process metrics), readable by admins or with
+  `metrics.token`; `GET /ready` for readiness next to `/health`; and an audit log, `logs/audit.log`, with one JSON
+  line per sign-in, change through the REST API, shutdown and query (`audit.query.text`: off, truncated, full). See
+  `docs/monitoring.md`. **Upgrade note:** copy the new `Audit` appender and `opencanard.audit` logger from the
+  shipped `conf/log4j2.xml` into an existing one, or the audit events go to the server log.
 
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or

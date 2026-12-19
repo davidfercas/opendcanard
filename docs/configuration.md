@@ -53,6 +53,10 @@ installation directory themselves.
 | `query.max.total` | `0` (no limit) | Most queries all users together may run at the same time. |
 | `query.max.result.rows` | `0` (no limit) | Most rows one Arrow Flight or Flight SQL result may send. |
 | `query.max.result.mb` | `0` (no limit) | Most megabytes of Arrow data one Arrow Flight or Flight SQL result may send. |
+| `metrics.enabled` | `true` | `false` turns `GET /metrics` off. See [Monitoring](monitoring.md). |
+| `metrics.token` | *(not set)* | A bearer token that reads `GET /metrics` without an admin login, for Prometheus. |
+| `audit.query.text` | `truncated` | How much SQL the audit log keeps: `off`, `truncated` (200 characters) or `full`. |
+| `audit.queries` | `true` | `false` leaves queries out of the audit log. |
 | `tpch.max.scale.factor` | `10` | Largest scale factor users may pick in **Options › TPCH Generator** (scale factor 1 is about 250 MB). `0` turns the generator off. |
 
 Logging is configured in `conf/log4j2.xml`. Configuration files of earlier versions may still contain `log.level`
@@ -84,7 +88,8 @@ See [Deployment](deployment.md) for the systemd service and Docker image.
 
 ## Logging
 
-Logging is defined in `conf/log4j2.xml`: INFO level to the console and to `logs/opencanard.log`.
+Logging is defined in `conf/log4j2.xml`: INFO level to the console and to `logs/opencanard.log`, and the
+[audit log](monitoring.md#audit-log) to `logs/audit.log`.
 The start scripts load it with `-Dlog4j.configurationFile=<install>/conf/log4j2.xml`, because `conf/` is not
 on the classpath. If you start the JVM by other means, pass that property yourself; without it log4j uses
 its built-in default and only prints ERROR messages to the console. Add `-Dlog4j2.debug=true` to see which
