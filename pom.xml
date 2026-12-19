@@ -34,7 +34,7 @@
 		<jetty.version>12.1.16</jetty.version>
 		<netty.version>4.1.142.Final</netty.version>
 		<junit.version>5.11.4</junit.version>
-		<jacoco.version>0.8.12</jacoco.version>
+		<jacoco.version>0.8.16</jacoco.version>
 	</properties>
 
 	<!-- Versions shared by the modules. Modules declare dependencies without a version. -->
