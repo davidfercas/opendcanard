@@ -194,16 +194,18 @@ public class UserConnections {
 	}
 
 	private Connection openWithoutStorages(String login) throws SQLException {
-		if (isAdmin(login)) {
-			logger.debug("'{}' is an admin and uses the metadata database", login);
+		if (worksOnMetadata(login)) {
+			logger.debug("'{}' is an admin and uses the metadata database (admin.database=metadata)", login);
 			return ((DuckDBConnection) metadatadb).duplicate();
 		}
 		boolean readOnly = isReadOnly(login);
-		// the extensions the user enabled (privilege LOAD_EXTENSIONS) are loaded when the database is opened, before
-		// the sandbox locks it; a change of the list reopens it
-		// the external sources (#39) are attached before the lock as well
-		Connection personal = userDatabases.connect(login, readOnly, storageScopes(login), extensions.toLoad(login),
-				sources.preLock(login));
+		Connection personal = connectPersonal(login, readOnly);
+		if (personal == null && isAdmin(login)) {
+			// admins work on their own sandboxed database (#13); the first admin has none until now
+			logger.info("[user-db] '{}' is an admin without a database of its own: creating it", login);
+			userDatabases.ensureDatabase(login);
+			personal = connectPersonal(login, readOnly);
+		}
 		if (personal == null) {
 			throw new NoDatabaseException("No database is registered for '" + login + "' in opencanard_databases");
 		}

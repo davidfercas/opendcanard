@@ -331,6 +331,8 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 			refuseTransaction(request.hasTransactionId());
 			String login = context.peerIdentity();
 			String sql = request.getQuery();
+			// statements the user may not run are refused before DuckDB sees them (READ_ONLY, #13)
+			userConnections.checkStatement(login, sql);
 			conn = open(login);
 			Prepared p;
 			try {
