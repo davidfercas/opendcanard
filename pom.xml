@@ -30,7 +30,9 @@
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<arrow.version>18.3.0</arrow.version>
 		<log4j.version>2.20.0</log4j.version>
-		<javalin.version>7.2.2</javalin.version>
+		<javalin.version>7.3.0</javalin.version>
+		<jetty.version>12.1.16</jetty.version>
+		<netty.version>4.1.142.Final</netty.version>
 		<junit.version>5.11.4</junit.version>
 		<jacoco.version>0.8.12</jacoco.version>
 	</properties>
@@ -38,6 +40,22 @@
 	<!-- Versions shared by the modules. Modules declare dependencies without a version. -->
 	<dependencyManagement>
 		<dependencies>
+			<!-- Keep all Jetty modules on the CVE-fixed Jetty line. -->
+			<dependency>
+				<groupId>org.eclipse.jetty</groupId>
+				<artifactId>jetty-bom</artifactId>
+				<version>${jetty.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<!-- Keep all Netty modules, including transitive gRPC dependencies, aligned. -->
+			<dependency>
+				<groupId>io.netty</groupId>
+				<artifactId>netty-bom</artifactId>
+				<version>${netty.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
 			<!-- Jackson: one version for every module (Javalin, Swagger and the server pull in different ones) -->
 			<dependency>
 				<groupId>com.fasterxml.jackson</groupId>
