@@ -29,6 +29,12 @@ public final class DuckDBArrowUtil {
 	}
 
 	/**
+	 * For turning JDBC metadata into an Arrow schema, which allocates nothing. Before #33 every statement created a
+	 * new RootAllocator here and never closed it.
+	 */
+	private static final BufferAllocator SCHEMA_ONLY = new RootAllocator(0);
+
+	/**
 	 * What running a statement produced: either a schema (the statement returns rows) or an update count
 	 * (DDL / DML such as CREATE TABLE, INSERT, UPDATE, DELETE, which return no result set).
 	 */
@@ -96,7 +102,7 @@ public final class DuckDBArrowUtil {
 
 		if (!update) {
 			try (ResultSet rs = stmt.getResultSet()) {
-				JdbcToArrowConfig config = new JdbcToArrowConfigBuilder().setAllocator(new RootAllocator())
+				JdbcToArrowConfig config = new JdbcToArrowConfigBuilder().setAllocator(SCHEMA_ONLY)
 						.setTargetBatchSize(1024).build();
 				return new Outcome(JdbcToArrowUtils.jdbcToArrowSchema(rs.getMetaData(), config), -1);
 			}
@@ -148,7 +154,7 @@ public final class DuckDBArrowUtil {
 
 		try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
 
-			JdbcToArrowConfig config = new JdbcToArrowConfigBuilder().setAllocator(new RootAllocator())
+			JdbcToArrowConfig config = new JdbcToArrowConfigBuilder().setAllocator(SCHEMA_ONLY)
 					.setTargetBatchSize(1024)
 					// If the error persists, you may need a custom field mapper here
 					.build();

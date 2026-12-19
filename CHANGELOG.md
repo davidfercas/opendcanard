@@ -20,6 +20,12 @@ before 1.0.0, a minor version may break compatibility.
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
   `opencanard_users.password_changed_ms` is added at the first start.
 
+### Operations
+- Load and soak test (#33): `integration-tests/load/load_test.py` runs many concurrent ADBC and Flight clients with
+  connection churn over small and large results, samples the server's memory, file descriptors, threads and
+  `/metrics`, and fails on errors or file-descriptor growth; CI runs a 30-second version. Sizing guidance in
+  `docs/deployment.md`. Each statement no longer creates an Arrow allocator that is never closed.
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.
