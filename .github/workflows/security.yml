@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install osv-scanner
         run: |
@@ -62,7 +62,7 @@ jobs:
           fi
           echo "No HIGH or CRITICAL vulnerabilities in dependencies"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: osv-report
@@ -77,7 +77,7 @@ jobs:
       contents: read
       security-events: write   # upload results to the Security tab
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: docker build -t opencanard:scan .
