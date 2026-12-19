@@ -11,7 +11,7 @@
 | Flight port — `Bearer` token | The token issued after a successful `Basic` call, or the JWT of the REST login (signature, issuer, subject and expiry verified). Anything else is refused, and so is any token of a user that no longer exists. |
 | Flight port — transport | gRPC over TLS with `tls.enabled=true`, optionally with client certificates (mutual TLS); plaintext gRPC otherwise. See [TLS](#tls). |
 | REST API (`8084`) | Login returns a signed JWT; `/management/*` requires credentials or a JWT. HTTPS with `tls.enabled=true`, plain HTTP otherwise. |
-| Query restrictions | Queries of non-admin users are [sandboxed](#duckdb-sandbox): they reach only the user's own database, its S3 storages and the directories of `sandbox.allowed.directories`. Users with the privilege [`READ_ONLY`](#privileges) also get a read-only database; everyone else can change its own database. |
+| Query restrictions | Queries of every user, admins included, are [sandboxed](#duckdb-sandbox): they reach only the user's own database, its S3 storages and the directories of `sandbox.allowed.directories`. Users with the privilege [`READ_ONLY`](#privileges) get a read-only database and may only run read statements; everyone else can change its own database. |
 | JWT signing secret | Random per installation (`metadata/jwt.key`), or set with `OPENCANARD_JWT_SECRET` / `jwt.secret`. See [JWT signing key](#jwt-signing-key). |
 
 Until the gaps below are fixed, run OpenCanard only on a trusted network (loopback, a private network,
@@ -88,7 +88,13 @@ defined by the server (`io.opencanard.user.Privileges`):
     access mode when it opens a file, so the server closes the file and opens it again with the new mode; that
     succeeds once the user's queries started before the change have finished, and until then a new connection is
     refused (never handed out with the old mode).
-  - It is **not applied to admins**: they work on the metadata database, which the server keeps open read-write.
+  - **Only read statements** (#13): every statement of the query or script must be one of `SELECT`, `WITH`, `FROM`,
+    `VALUES`, `TABLE`, `DESCRIBE`, `SHOW`, `SUMMARIZE`, `PRAGMA`, `PIVOT`, `UNPIVOT`, `EXPLAIN` (`EXPLAIN ANALYZE` is
+    checked on the statement it runs), `USE`, `SET`, `RESET` and the transaction statements. Anything else is
+    refused before it runs with *"Your account is read-only (READ_ONLY): ..."* (HTTP `403` in the console,
+    `UNAUTHORIZED` (gRPC `PERMISSION_DENIED`) on the Flight port). This is what stops `COPY ... TO` and `EXPORT DATABASE` writing files to
+    the user's S3 storages or to `sandbox.allowed.directories`, which a read-only database alone does not.
+  - It applies to admins too, on their own database; it is ignored only with `admin.database=metadata`.
 - **`LOAD_EXTENSIONS`** (*Load extensions*): the user chooses in the console's **Options › Load Extensions**
   which of the DuckDB extensions an admin installed are loaded in its database
   ([`/api/extensions`](rest-api.md#my-extensions)). The choice is stored in `opencanard_user_extensions`, and the
@@ -101,7 +107,9 @@ defined by the server (`io.opencanard.user.Privileges`):
     or disabled, the privilege granted or revoked) the database is opened again on the user's next connection, once
     the queries it is running finish. That is also how an extension gets unloaded, which DuckDB cannot do in an open
     database.
-  - It is **not applied to admins**: they install extensions in Administration › Install Extensions and load them in the metadata database from Options › Load Extensions.
+  - Admins install extensions in Administration › Install Extensions; like everyone else they need the privilege to
+    load one in their own database (with `admin.database=metadata`, they load them in the metadata database
+    instead).
   - Together with not having `READ_ONLY`, it also lets the user add, edit and remove its
     [External Sources](web-console.md#external-sources) (S3 storages and MySQL, PostgreSQL, SQLite and Delta
     sources). Without it the user keeps using its existing sources but cannot change them.
@@ -173,12 +181,16 @@ On every Arrow Flight call the server looks the caller up in this table and open
 registered file (`data/users/<duckdb_file>`). Each call gets its own connection; the file is opened on the
 first call and kept open until the server stops.
 
-- **Admins** (role `admin`, including the admin created on the first start) do not use a personal database:
-  their Flight calls run on the **metadata** database, so an admin can query `opencanard_users` and
-  `opencanard_databases`. The roles are read from `opencanard_user_roles` on every call. Because that database holds
-  the password hashes, admin Flight access is full read-write access to it.
-- **Every other user** must have a row in `opencanard_databases`. A login without one, a missing file, or the
-  unknown `Bearer` token is refused with an error. There is no shared database fallback.
+- **Every user, admins included** (#13), works on the file registered in `opencanard_databases`, with the
+  [sandbox](#duckdb-sandbox). An admin without one (the admin created on the first start) gets
+  `data/users/<login>.duckdb` created and registered on its first query. Admins manage the server through the
+  console and the REST API, which use the metadata database internally; their SQL never reaches it, so they cannot
+  read the password hashes or the server's files.
+- **`admin.database=metadata`** (in `opencanard.properties`) brings back the behaviour before 0.2: admins' Flight and
+  console queries run on the **metadata** database, unsandboxed, read-write, with the server's file system and
+  network access, and can read `opencanard_users`. Use it only to repair the metadata by hand.
+- A non-admin login without a row, a missing file, or an unknown `Bearer` token is refused with an error. There is
+  no shared database fallback. The roles are read from `opencanard_user_roles` on every call.
 - **Creating a user** through the REST API creates the file `data/users/<login>.duckdb`, the row in
   `opencanard_databases`, the row in `opencanard_users` and its roles, and removes whatever was created if one step
   fails. A user that loses the role `admin` gets its personal database at that moment if it has none.
@@ -208,14 +220,14 @@ user must still exist when the call is made: deleting a user ends its access at 
 issued earlier. The same port serves both Arrow Flight SQL and OpenCanard's own protocol (see
 [clients](clients.md)); authentication is the same for both.
 
-Once authenticated, there is no per-statement authorization on the Flight port: every user can run any SQL
-statement the DuckDB connection allows, including statements that modify data, unless it has the privilege
-[`READ_ONLY`](#privileges), in which case its database is opened read-only.
+Once authenticated, every user can run any SQL statement its sandboxed DuckDB connection allows, including
+statements that modify its own database, unless it has the privilege [`READ_ONLY`](#privileges), in which case its
+database is opened read-only and only read statements are accepted.
 
 ## DuckDB sandbox
 
-The database of every non-admin user is locked down when the server opens it, before any query runs (#24). Its
-queries can reach:
+The database of every user, admins included (#13), is locked down when the server opens it, before any query runs
+(#24). Its queries can reach:
 
 - the user's own database file (and its temporary directory, for queries larger than memory);
 - the S3 locations of the user's [storages](web-console.md#s3-storage) (`s3://bucket/` or `s3://bucket/folder/`; another bucket,
@@ -242,7 +254,8 @@ adds, changes or removes a storage or an extension, or an admin changes the reso
 file and opens it again with the new values, once the user's queries started before have finished (until then the
 change is saved, and the console reports that it is not applied yet).
 
-Admins are not sandboxed: they work on the metadata database (see [Per-user databases](#per-user-databases)).
+Admins are sandboxed the same way, on their own database. Only with `admin.database=metadata` do they work on the
+metadata database without a sandbox (see [Per-user databases](#per-user-databases)).
 
 ## TLS
 
@@ -423,12 +436,7 @@ These are tracked here so they are not mistaken for features:
 1. Flight bearer tokens are kept in memory; they are not shared between servers and do not survive a restart.
 2. TLS is off by default, and the certificate files are read only at startup (a renewed certificate needs a
    restart). See [TLS](#tls).
-3. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still  
-write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
 4. `POST /management/shutdown` only requires an authenticated user, not the `admin` role.
-5. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still
-   write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
+5. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) get a read-only database.
 6. A password change or reset does not end the random Flight bearer tokens handed out after a Basic login: they
    stay valid until they expire (an hour without use) or the server restarts (#28). JWTs are refused at once.
-7. Admins are not sandboxed: their queries run on the metadata database with the file system access of the server
-   process (#13).

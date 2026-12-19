@@ -200,7 +200,7 @@
 			$('app').hidden = false;
 			$('who').textContent = session.username + (session.admin ? ' (admin)' : '');
 			$('adminMenu').hidden = !session.admin; // the server checks the role again on every call
-			$('connLabel').textContent = session.admin ? 'Metadata database' : session.readOnly ? 'Personal database (read-only)' : 'Personal database';
+			$('connLabel').textContent = session.database === 'metadata' ? 'Metadata database' : session.readOnly ? 'Personal database (read-only)' : 'Personal database';
 			state.manageSources = !!session.manageSources; // the server checks it again on every change
 			$('addStorageBtn').hidden = !state.manageSources;
 			$('sql').focus();
@@ -722,8 +722,8 @@
 		$('srcReadOnly').checked = editingSource ? !!editingSource.readOnly : true;
 		$('srcPassword').placeholder = editingSource && editingSource.hasPassword ? 'Leave empty to keep the current password' : '';
 		$('srcPasswordHelp').textContent = editingSource && editingSource.hasPassword ? 'A password is stored. Type a new one only to replace it.' : 'Stored encrypted. It is never shown again.';
-		// admins work on the shared metadata database: they add S3 storages only
-		Array.prototype.forEach.call($('srcType').options, function (o) { o.hidden = o.value !== 'S3' && !!(state.session && state.session.admin); });
+		// admins on the shared metadata database (admin.database=metadata) add S3 storages only
+		Array.prototype.forEach.call($('srcType').options, function (o) { o.hidden = o.value !== 'S3' && !!(state.session && state.session.database === 'metadata'); });
 		$('sourceSave').disabled = false;
 		showSourceFields();
 		sourceDialog.showModal();
@@ -2031,7 +2031,8 @@
 			});
 			tr.appendChild(roles);
 			var isAdmin = u.roles && u.roles.indexOf('admin') >= 0;
-			var files = u.databases && u.databases.length ? u.databases.join(', ') : (isAdmin ? 'metadata database' : '—');
+			var adminsOnMetadata = !!(state.session && state.session.adminDatabase === 'metadata');
+			var files = u.databases && u.databases.length ? u.databases.join(', ') : (isAdmin && adminsOnMetadata ? 'metadata database' : isAdmin ? 'created on first query' : '—');
 			tr.appendChild(el('td', { class: 'u-files', text: files, title: files }));
 			tr.appendChild(el('td', { text: formatCreated(u.created_at) }));
 			var actions = el('td', { class: 'u-action' });
@@ -2675,9 +2676,10 @@
 			box.appendChild(label);
 		});
 		var note = '';
-		if (isUser && (target.item.roles || []).indexOf('admin') >= 0) {
+		var adminsOnMeta = !!(state.session && state.session.adminDatabase === 'metadata');
+		if (adminsOnMeta && isUser && (target.item.roles || []).indexOf('admin') >= 0) {
 			note = name + ' is an admin and works on the metadata database: READ_ONLY is not applied to admins.';
-		} else if (!isUser && target.item.name === 'admin') {
+		} else if (adminsOnMeta && !isUser && target.item.name === 'admin') {
 			note = 'Users with the role admin work on the metadata database: READ_ONLY is not applied to them.';
 		} else if (!isUser) {
 			note = 'Every user with the role ' + name + ' gets these privileges.';
@@ -2752,7 +2754,7 @@
 	function loadMyExtensions() {
 		var btn = $('myExtRefresh');
 		var epoch = state.epoch;
-		myExtAdmin = !!(state.session && state.session.admin);
+		myExtAdmin = !!(state.session && state.session.database === 'metadata');
 		$('myExtNote').textContent = MY_EXT_NOTE[myExtAdmin ? 'admin' : 'user'];
 		btn.classList.add('busy');
 		var call = myExtAdmin

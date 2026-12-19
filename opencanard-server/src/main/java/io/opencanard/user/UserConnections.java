@@ -10,6 +10,7 @@ import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBConnection;
 
 import io.opencanard.console.TableHistory;
+import io.opencanard.query.StatementNotAllowedException;
 import io.opencanard.sources.SourceService;
 import io.opencanard.storage.StorageConfig;
 import io.opencanard.storage.StorageSecrets;
@@ -19,15 +20,17 @@ import io.opencanard.storage.StorageService;
  * Decides which database a login works on, for every entry point that runs SQL on behalf of a user
  * (Arrow Flight and the web console):
  * <ul>
- * <li>users with the role {@code admin} get the <b>metadata</b> database;</li>
- * <li>every other user gets the DuckDB file registered for the login in {@code opencanard_databases};</li>
- * <li>a login without a registered database is refused with {@link NoDatabaseException}: there is no
+ * <li>every user, admins included, gets the DuckDB file registered for the login in {@code opencanard_databases}
+ * (#13). An admin without one (the first admin) gets one created on its first query;</li>
+ * <li>with {@code admin.database=metadata} (the behaviour before 0.2), users with the role {@code admin} get the
+ * <b>metadata</b> database instead, unsandboxed: they can read {@code opencanard_users} and the server's files;</li>
+ * <li>a non-admin login without a registered database is refused with {@link NoDatabaseException}: there is no
  * shared fallback.</li>
  * </ul>
- * A non-admin user with the privilege {@link Privileges#READ_ONLY} (granted to the user or to one of its roles) gets
- * its database opened with {@code access_mode=READ_ONLY}. The privilege is read again on every call, so a grant or a
- * revoke applies from the next connection on. Admins always work read-write on the metadata database, which the
- * server itself keeps open read-write; for them the privilege is ignored.
+ * A user with the privilege {@link Privileges#READ_ONLY} (granted to the user or to one of its roles) gets its
+ * database opened with {@code access_mode=READ_ONLY}, and may only run the statements of {@link ReadOnlyStatements}
+ * ({@link #checkStatement}). The privilege is read again on every call, so a grant or a revoke applies from the next
+ * connection on. It is ignored for admins on the metadata database, which the server keeps open read-write.
  * Before a connection is returned, the S3 storages of the login are registered in it (see
  * {@link StorageService#apply}), so queries on {@code s3://bucket/...} use the user's own credentials.
  * The database of a non-admin user is sandboxed ({@link DuckDBSandbox}): its queries reach only that database, the
@@ -56,9 +59,21 @@ public class UserConnections {
 	private final UserExtensions extensions;
 	private final SourceService sources;
 	private final TableHistory tableHistory;
+	/** {@code admin.database=metadata}: admins query the metadata database, as before 0.2 (#13). */
+	private final boolean adminsOnMetadata;
 
 	public UserConnections(Connection metadatadb, UserDatabases userDatabases, StorageService storages)
 			throws SQLException {
+		this(metadatadb, userDatabases, storages, false);
+	}
+
+	/**
+	 * @param adminsOnMetadata true to send the queries of admins to the metadata database, unsandboxed (property
+	 *                         {@code admin.database=metadata}); false to give them their own sandboxed database
+	 */
+	public UserConnections(Connection metadatadb, UserDatabases userDatabases, StorageService storages,
+			boolean adminsOnMetadata) throws SQLException {
+		this.adminsOnMetadata = adminsOnMetadata;
 		this.metadatadb = metadatadb;
 		this.userDatabases = userDatabases;
 		this.storages = storages;
@@ -74,7 +89,48 @@ public class UserConnections {
 
 	/** The key of the database a login works on in {@link TableHistory}: the admins share the metadata database. */
 	public String historyOwner(String login) {
-		return TableHistory.ownerOf(login, isAdmin(login));
+		return TableHistory.ownerOf(login, worksOnMetadata(login));
+	}
+
+	/** True when admins query the metadata database ({@code admin.database=metadata}). */
+	public boolean adminsOnMetadata() {
+		return adminsOnMetadata;
+	}
+
+	/** True when the queries of the login run on the metadata database: an admin with {@code admin.database=metadata}. */
+	public boolean worksOnMetadata(String login) {
+		return adminsOnMetadata && isAdmin(login);
+	}
+
+	/**
+	 * Refuses a statement the login may not run, before it starts (installed as the statement guard of
+	 * {@link io.opencanard.query.RunningQueries}): a user with {@link Privileges#READ_ONLY} may only run the statements
+	 * of {@link ReadOnlyStatements}, so it cannot write files with {@code COPY ... TO} or {@code EXPORT DATABASE} (#13).
+	 *
+	 * @throws StatementNotAllowedException when the statement is refused, or the privileges cannot be read
+	 */
+	public void checkStatement(String login, String sql) {
+		boolean readOnly;
+		try {
+			readOnly = !worksOnMetadata(login) && isReadOnly(login);
+		} catch (SQLException e) {
+			logger.error("Cannot read the privileges of '{}': its query is refused", login, e);
+			throw new StatementNotAllowedException("Your privileges could not be read, try again: " + e.getMessage());
+		}
+		if (!readOnly) {
+			return;
+		}
+		String refused = ReadOnlyStatements.firstRefused(sql);
+		if (refused != null) {
+			logger.info("[read-only] '{}' may not run: {}", login, abbreviate(refused));
+			throw new StatementNotAllowedException("Your account is read-only (READ_ONLY): it may only query data "
+					+ "(SELECT, WITH, DESCRIBE, SHOW, EXPLAIN, ...). This statement is not allowed: " + abbreviate(refused));
+		}
+	}
+
+	private static String abbreviate(String sql) {
+		String oneLine = sql.replaceAll("\\s+", " ").trim();
+		return oneLine.length() <= 120 ? oneLine : oneLine.substring(0, 120) + "...";
 	}
 
 	/**
@@ -138,21 +194,31 @@ public class UserConnections {
 	}
 
 	private Connection openWithoutStorages(String login) throws SQLException {
-		if (isAdmin(login)) {
-			logger.debug("'{}' is an admin and uses the metadata database", login);
+		if (worksOnMetadata(login)) {
+			logger.debug("'{}' is an admin and uses the metadata database (admin.database=metadata)", login);
 			return ((DuckDBConnection) metadatadb).duplicate();
 		}
 		boolean readOnly = isReadOnly(login);
-		// the extensions the user enabled (privilege LOAD_EXTENSIONS) are loaded when the database is opened, before
-		// the sandbox locks it; a change of the list reopens it
-		// the external sources (#39) are attached before the lock as well
-		Connection personal = userDatabases.connect(login, readOnly, storageScopes(login), extensions.toLoad(login),
-				sources.preLock(login));
+		Connection personal = connectPersonal(login, readOnly);
+		if (personal == null && isAdmin(login)) {
+			// admins work on their own sandboxed database (#13); the first admin has none until now
+			logger.info("[user-db] '{}' is an admin without a database of its own: creating it", login);
+			userDatabases.ensureDatabase(login);
+			personal = connectPersonal(login, readOnly);
+		}
 		if (personal == null) {
 			throw new NoDatabaseException("No database is registered for '" + login + "' in opencanard_databases");
 		}
 		logger.debug("'{}' uses its registered database{}", login, readOnly ? " (read-only)" : "");
 		return personal;
+	}
+
+	private Connection connectPersonal(String login, boolean readOnly) throws SQLException {
+		// the extensions the user enabled (privilege LOAD_EXTENSIONS) are loaded when the database is opened, before
+		// the sandbox locks it
+		// the external sources (#39) are attached before the lock as well
+		return userDatabases.connect(login, readOnly, storageScopes(login), extensions.toLoad(login),
+				sources.preLock(login));
 	}
 
 	/**

@@ -234,7 +234,7 @@ public class TpchController {
 
 	/** Why the user cannot use the generator, from what is known without opening its database; null when it may. */
 	private String reasonWithoutDatabase(String login) throws SQLException {
-		if (userConnections.isAdmin(login)) {
+		if (userConnections.worksOnMetadata(login)) {
 			return "Admins work on the metadata database, which is only for admin purposes. "
 					+ "Sign in as a regular user to generate TPC-H data.";
 		}

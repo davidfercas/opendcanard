@@ -331,6 +331,8 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 			refuseTransaction(request.hasTransactionId());
 			String login = context.peerIdentity();
 			String sql = request.getQuery();
+			// statements the user may not run are refused before DuckDB sees them (READ_ONLY, #13)
+			userConnections.checkStatement(login, sql);
 			conn = open(login);
 			Prepared p;
 			try {
@@ -1026,6 +1028,9 @@ public class OpenCanardFlightSqlProducer implements FlightSqlProducer {
 	static FlightRuntimeException status(Exception e, RunningQueries.Query query) {
 		if (e instanceof FlightRuntimeException) {
 			return (FlightRuntimeException) e;
+		}
+		if (e instanceof io.opencanard.query.StatementNotAllowedException) {
+			return CallStatus.UNAUTHORIZED.withDescription(e.getMessage()).toRuntimeException();
 		}
 		if (e instanceof QueryLimitException) {
 			return CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException();

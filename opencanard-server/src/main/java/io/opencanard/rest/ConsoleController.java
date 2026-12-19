@@ -67,13 +67,16 @@ public class ConsoleController {
 	public void session(Context ctx) {
 		String login = login(ctx);
 		boolean admin = userConnections.isAdmin(login);
+		boolean onMetadata = admin && userConnections.adminsOnMetadata();
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("username", login);
 		out.put("admin", admin);
-		out.put("database", admin ? "metadata" : "personal");
+		out.put("database", onMetadata ? "metadata" : "personal");
+		// where admins' queries run: "own" (their sandboxed database, #13) or "metadata" (admin.database=metadata)
+		out.put("adminDatabase", userConnections.adminsOnMetadata() ? "metadata" : "own");
 		boolean readOnly = false;
 		boolean loadExtensions = false;
-		if (!admin) {
+		if (!onMetadata) {
 			try {
 				readOnly = userConnections.isReadOnly(login);
 				loadExtensions = userConnections.extensions().allowed(login);
@@ -253,6 +256,9 @@ public class ConsoleController {
 		try (Connection conn = userConnections.open(login)) {
 			action.run(conn);
 		} catch (UserConnections.NoDatabaseException e) {
+			error(ctx, 403, e.getMessage());
+		} catch (io.opencanard.query.StatementNotAllowedException e) {
+			// a statement the user may not run, such as COPY ... TO for READ_ONLY (#13)
 			error(ctx, 403, e.getMessage());
 		} catch (QueryLimitException e) {
 			// too many queries running (limits set by an admin): try again later

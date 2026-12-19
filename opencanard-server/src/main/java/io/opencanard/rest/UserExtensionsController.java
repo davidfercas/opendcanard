@@ -128,7 +128,7 @@ public class UserExtensionsController {
 	/** Answers 403 and returns false unless the login is a non-admin with the privilege. */
 	private boolean check(Context ctx, String login) {
 		try {
-			if (userConnections.isAdmin(login)) {
+			if (userConnections.worksOnMetadata(login)) {
 				error(ctx, 403, "Admins use the metadata database: manage extensions in Administration › Extensions.");
 				return false;
 			}

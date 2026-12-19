@@ -208,7 +208,7 @@
 						<fieldset class="role-picker span-all" id="nuRoles">
 							<legend>Roles</legend>
 						</fieldset>
-						<span class="help span-all">Letters, digits, '_' and '-', up to 64 characters. Every user gets its own database file in the data folder; users with the role admin work on the metadata database. Use Privileges on a user (or on a role) to grant READ_ONLY.</span>
+						<span class="help span-all">Letters, digits, '_' and '-', up to 64 characters. Every user, admins included, gets its own sandboxed database file in the data folder. Use Privileges on a user (or on a role) to grant READ_ONLY.</span>
 					</form>
 					<p id="usersError" class="form-error" role="alert" hidden></p>
 					<p id="usersNotice" class="test-result ok" role="status" hidden></p>
@@ -251,7 +251,7 @@
 					<div class="dialog-head">
 						<h2 id="settingsTitle">DuckDB settings</h2>
 					</div>
-					<p class="dialog-note">These settings apply to every user. The DuckDB limits apply to each database on its own: every user has their own database, and admins share the metadata database. Leave a field empty to use the default.</p>
+					<p class="dialog-note">These settings apply to every user. The DuckDB limits apply to each database on its own: every user, admins included, has their own database. Leave a field empty to use the default.</p>
 					<div id="setFields" aria-live="polite"></div>
 					<p id="settingsError" class="form-error" role="alert" hidden></p>
 					<p id="settingsNotice" class="test-result ok" role="status" hidden></p>
@@ -271,7 +271,7 @@
 						<input id="extensionsFilter" class="ext-filter" type="search" placeholder="Filter extensions" aria-label="Filter extensions" spellcheck="false" autocomplete="off">
 						<button id="extensionsRefresh" class="icon-btn" type="button" title="Reload extensions" aria-label="Reload extensions"><svg class="ico"><use href="#i-refresh"/></svg></button>
 					</div>
-					<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server. Loading one is done in <b>Options › Load Extensions</b>: by admins in the metadata database, by users in their own database (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
+					<p class="dialog-note">Tick <b>Installed</b> to download and install an extension, untick it to remove its file. Installed extensions are shared by every database of the server. Loading one is done in <b>Options › Load Extensions</b>: by every user in their own database (privilege LOAD_EXTENSIONS). Built-in extensions cannot be removed.</p>
 					<p id="extensionsError" class="form-error" role="alert" hidden></p>
 					<p id="extensionsNotice" class="test-result ok" role="status" hidden></p>
 					<div id="extensionsList" class="queries-list" aria-live="polite"></div>

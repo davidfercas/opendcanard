@@ -54,7 +54,7 @@ public class SourcesController {
 	public void list(Context ctx) {
 		handle(ctx, login -> {
 			SourceService service = userConnections.sources();
-			if (!userConnections.isAdmin(login)) {
+			if (!userConnections.worksOnMetadata(login)) {
 				// opening the database attaches the sources, so the status is current
 				try {
 					userConnections.open(login).close();
@@ -68,7 +68,7 @@ public class SourcesController {
 			}
 			Map<String, Object> out = new LinkedHashMap<>();
 			// admins work on the shared metadata database, where they ATTACH sources themselves
-			out.put("canManage", !userConnections.isAdmin(login) && userConnections.canManageSources(login));
+			out.put("canManage", !userConnections.worksOnMetadata(login) && userConnections.canManageSources(login));
 			out.put("types", types(login));
 			out.put("sources", sources);
 			ctx.json(out);
@@ -213,7 +213,7 @@ public class SourcesController {
 	 * note for the user.
 	 */
 	private String reopen(String login) {
-		if (userConnections.isAdmin(login)) {
+		if (userConnections.worksOnMetadata(login)) {
 			return null;
 		}
 		try {
@@ -228,7 +228,7 @@ public class SourcesController {
 	private void manage(Context ctx, Call call) {
 		String login = ctx.attribute("username");
 		try {
-			if (userConnections.isAdmin(login)) {
+			if (userConnections.worksOnMetadata(login)) {
 				error(ctx, 403, "Admins work on the shared metadata database: attach sources there with ATTACH.");
 				return;
 			}
