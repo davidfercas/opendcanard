@@ -129,8 +129,9 @@ CREATE TABLE opencanard_users(
 
 Servers of earlier versions get the `password_changed_ms` column added at the next start.
 
-If the file already exists, nothing is created or changed. To add more users, open the metadata
-database with the [DuckDB CLI](https://duckdb.org/docs/installation/) and run:
+If the file already exists, nothing is created or changed. Further users are added by an admin in the web console or
+with the REST API (above). Only if you cannot sign in at all (for example every admin was deleted by hand), stop the
+server, open the metadata database with the [DuckDB CLI](https://duckdb.org/docs/installation/) and run:
 
 ```sql
 INSERT INTO main.opencanard_users (username, password_hash, created_at)
@@ -418,17 +419,22 @@ same `OPENCANARD_JWT_SECRET`.
 
 ## Known limitations
 
-These are tracked here so they are not mistaken for features:
+These are tracked here so they are not mistaken for features. Each one names the issue that removes it; an entry is
+deleted when its issue lands.
 
-1. Flight bearer tokens are kept in memory; they are not shared between servers and do not survive a restart.
-2. TLS is off by default, and the certificate files are read only at startup (a renewed certificate needs a
-   restart). See [TLS](#tls).
-3. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still  
-write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
-4. `POST /management/shutdown` only requires an authenticated user, not the `admin` role.
-5. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still
-   write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
-6. A password change or reset does not end the random Flight bearer tokens handed out after a Basic login: they
-   stay valid until they expire (an hour without use) or the server restarts (#28). JWTs are refused at once.
-7. Admins are not sandboxed: their queries run on the metadata database with the file system access of the server
-   process (#13).
+- **Flight bearer tokens after a Basic login** are random values kept in the server's memory: they do not survive a
+  restart, two servers do not accept each other's, and a password change or reset does not end them (they stay
+  valid until an hour without use). JWTs from `POST /api/login` are refused at once after a change (#28).
+- **No brute-force protection**: failed logins on `POST /api/login`, `Basic` on `/management/*` and `Basic` on the
+  Flight port are neither limited nor locked out (#26).
+- **Read-only is opt-in**: only users with the privilege [`READ_ONLY`](#privileges) get a read-only database. Even
+  they can still write files with `COPY ... TO` into their S3 storages and the directories of
+  `sandbox.allowed.directories` (#13).
+- **Admins are not sandboxed**: their queries run on the metadata database, which holds `opencanard_users` (password
+  hashes), with the file system and network access of the server process (#13).
+- **No result size limit on the Flight port**: a query can stream any number of rows to an Arrow Flight or Flight
+  SQL client (#27). The web console stops at its row limit.
+- **No metrics or audit log**: `GET /health` is the only operational signal, and logins, admin changes and queries are
+  not recorded in an audit trail (#29).
+- **TLS is off by default**, and the certificate files are read only at startup: a renewed certificate needs a
+  restart. See [TLS](#tls).

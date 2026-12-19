@@ -7,9 +7,10 @@
 **OpenCanard** is an open-source, self-hosted [DuckDB](https://duckdb.org) server for remote analytics.
 It exposes SQL execution over [Apache Arrow Flight](https://arrow.apache.org/docs/format/Flight.html), so Python, Java and BI tools can query Parquet files and S3-compatible object storage without relying on a managed cloud service.
 
-> **Status: early development (v0.1).** The core query path works, but several security features are not
-> finished yet (TLS is off until you turn it on). Read
-> [docs/authentication.md](docs/authentication.md) before exposing a server to any network you do not fully trust.
+> **Status: early development (v0.2).** User queries are sandboxed, TLS is built in (off until you turn it on), and
+> passwords can be changed from the console or the API. Some security features are still being finished: read the
+> [known limitations](docs/authentication.md#known-limitations) before exposing a server to any network you do not
+> fully trust.
 
 ## What OpenCanard is
 
@@ -36,7 +37,12 @@ It exposes SQL execution over [Apache Arrow Flight](https://arrow.apache.org/doc
 - OpenCanard's own Flight protocol, for PyArrow Flight code and the bundled JDBC driver (`SELECT` only).
 - Parquet and S3-compatible storage through DuckDB.
 - Single-tenant deployments.
-- User accounts stored in a metadata database, with bcrypt-hashed passwords.
+- User accounts, roles and privileges (such as `READ_ONLY`) stored in a metadata database, with bcrypt-hashed
+  passwords.
+- A sandbox per user: queries reach only the user's own database, its S3 storages and the directories an admin
+  allows.
+- Native TLS on the Flight and REST ports, with optional client certificates (mutual TLS).
+- A web console to run SQL, browse the catalog and administer users, roles and settings.
 - A small REST management API with OpenAPI/Swagger documentation.
 
 ## Repository layout

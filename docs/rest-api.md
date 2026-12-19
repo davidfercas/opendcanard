@@ -36,7 +36,7 @@ not checked against a running instance.
 | `PUT` | `/management/extensions/{name}` | admin | Installs an extension. |
 | `DELETE` | `/management/extensions/{name}` | admin | Uninstalls an extension (removes its file). |
 | `POST` | `/management/extensions/{name}/load` | admin | Loads an installed extension in the metadata database, until the server restarts. |
-| `POST` | `/management/shutdown` | any authenticated user | Stops the server process immediately. |
+| `POST` | `/management/shutdown` | admin | Stops the server process immediately. |
 
 Error responses: `401` for missing or invalid credentials, `403` when the `admin` role is required and
 missing, `400` for invalid input, `409` when something already exists, `500` for database errors.
@@ -266,13 +266,21 @@ All REST code is in the `io.opencanard.rest` package; `OpenCanardServer` only cr
 
 | Class | Role |
 | --- | --- |
-| `RestApiServer` | Initializes Javalin: OpenAPI and Swagger plugins, port, start and stop. |
+| `RestApiServer` | Initializes Javalin: OpenAPI and Swagger plugins, TLS, port, start and stop. |
 | `RestRoutes` | The route table: which URL goes to which handler. |
-| `AuthMiddleware` | Basic / Bearer authentication for `/management/*`. |
-| `OpenCanardApiController` | The endpoint handlers and their `@OpenApi` annotations. |
-| `LoginRequest`, `LoginResponse` | Request and response bodies of `POST /api/login`. |
+| `AuthMiddleware` | Basic / Bearer authentication for `/management/*` and `/api/*` (except `/api/login`). |
+| `OpenCanardApiController` | Health, login, databases, schemas and shutdown. |
+| `AccountController` | The signed-in user's own account (`/api/me/password`). |
+| `AdminController` | Users, roles and privileges (`/management/users`, `/roles`, `/privileges`). |
+| `SettingsController` | Server-wide resource settings (`/management/settings`). |
+| `ExtensionsController` | Installing and loading DuckDB extensions (`/management/extensions`). |
+| `UserExtensionsController` | The extensions a user loads in its own database (`/api/extensions`). |
+| `ConsoleController` | The web console: session, catalog, queries and running queries. |
+| `StorageController`, `SourcesController` | A user's S3 storages and database sources. |
+| `TpchController` | Options › TPCH Generator (`/api/tpch`). |
+| `LoginRequest`, `LoginResponse`, `ChangePasswordRequest`, `CreateUserRequest`, ... | Request and response bodies, for the OpenAPI document. |
 
-To add an endpoint, add a handler method (with its `@OpenApi` annotation) to `OpenCanardApiController` and
+To add an endpoint, add a handler method (with its `@OpenApi` annotation) to the controller of its area and
 register it in `RestRoutes`.
 
 ## Console endpoints
