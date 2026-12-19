@@ -101,6 +101,7 @@ public class RunningQueries implements AutoCloseable {
 			this.login = login;
 			this.source = source;
 			this.sql = sql.length() > MAX_SQL ? sql.substring(0, MAX_SQL) + "…" : sql;
+			this.fullSql = sql.length() > MAX_SQL ? sql.substring(0, MAX_SQL) : sql;
 			this.maxResultRows = maxResultRows;
 			this.maxResultBytes = maxResultBytes;
 		}
@@ -133,7 +134,7 @@ public class RunningQueries implements AutoCloseable {
 			return rowsSent;
 		}
 
-				/** Call when the query fails (an error that is not a cancel), before {@link RunningQueries#finish}. */
+		/** Call when the query fails (an error that is not a cancel), before {@link RunningQueries#finish}. */
 		public synchronized void markFailed() {
 			failed = true;
 		}
@@ -147,6 +148,7 @@ public class RunningQueries implements AutoCloseable {
 				return "cancelled";
 			}
 			return failed ? "error" : "ok";
+		}
 			
 		public String getId() {
 			return id;
