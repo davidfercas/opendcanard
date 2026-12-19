@@ -74,4 +74,30 @@ public class AccountController {
 		}
 		ctx.json(Map.of("token", JwtTokens.issue(user)));
 	}
+
+	@OpenApi(path = "/api/me/sign-out-everywhere", methods = HttpMethod.POST, summary = "Sign out everywhere",
+			description = "Ends every session of the signed-in user: every token issued before this call stops working "
+					+ "on the REST API, in the web console and on the Flight port (also the tokens handed out after a "
+					+ "Basic login there). The answer carries a new token for this session.",
+			security = { @OpenApiSecurity(name = "basicAuth") }, tags = { "Auth" },
+			responses = { @OpenApiResponse(status = "200", description = "{token}: a new token for this session",
+					content = @OpenApiContent(from = LoginResponse.class)),
+					@OpenApiResponse(status = "401", description = "Missing or invalid credentials") })
+	public void signOutEverywhere(Context ctx) {
+		String username = ctx.attribute("username");
+		try {
+			users.signOutEverywhere(username, username);
+		} catch (NotFoundException e) {
+			throw new UnauthorizedResponse("The user of this token no longer exists");
+		} catch (Exception e) {
+			logger.error("Failed to end the sessions of '{}'", username, e);
+			ctx.status(500).json(Map.of("title", "The sessions could not be ended: " + e.getMessage()));
+			return;
+		}
+		User user = controller.findUser(username);
+		if (user == null) {
+			throw new UnauthorizedResponse("The user of this token no longer exists");
+		}
+		ctx.json(Map.of("token", JwtTokens.issue(user)));
+	}
 }

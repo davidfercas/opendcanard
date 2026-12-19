@@ -8,7 +8,7 @@
 | Area | Current behavior |
 | --- | --- |
 | Flight port (`8815`) — `Basic` credentials | Checked against the users table (bcrypt). |
-| Flight port — `Bearer` token | The token issued after a successful `Basic` call, or the JWT of the REST login (signature, issuer, subject and expiry verified). Anything else is refused, and so is any token of a user that no longer exists. |
+| Flight port — `Bearer` token | A signed JWT: the one issued after a successful `Basic` call, or the one of the REST login (signature, issuer, subject and expiry verified). Anything else is refused, and so is any token of a user that no longer exists, whose password changed, or who signed out everywhere. |
 | Flight port — transport | gRPC over TLS with `tls.enabled=true`, optionally with client certificates (mutual TLS); plaintext gRPC otherwise. See [TLS](#tls). |
 | REST API (`8084`) | Login returns a signed JWT; `/management/*` requires credentials or a JWT. HTTPS with `tls.enabled=true`, plain HTTP otherwise. |
 | Query restrictions | Queries of non-admin users are [sandboxed](#duckdb-sandbox): they reach only the user's own database, its S3 storages and the directories of `sandbox.allowed.directories`. Users with the privilege [`READ_ONLY`](#privileges) also get a read-only database; everyone else can change its own database. |
@@ -189,20 +189,25 @@ first call and kept open until the server stops.
 
 ## Arrow Flight port
 
-Every Flight call must carry an `Authorization` header. Three forms are accepted:
+Every Flight call must carry an `Authorization` header. Two forms are accepted:
 
 - **`Basic <base64(user:password)>`** — the credentials are checked against the users table (bcrypt).
-- **`Bearer <issued token>`** — every call that succeeds with `Basic` credentials gets
-  `Authorization: Bearer <token>` back in its response headers, and the client may send that instead from then
-  on. This is how Flight SQL clients (ADBC, the Flight SQL JDBC driver) work: they log in once with `Basic` and
-  continue with the token. These tokens are random, kept in the server's memory only (a restart forgets them) and
-  expire after one hour without use.
-- **`Bearer <JWT>`** — the token returned by the REST `POST /api/login`. It must be signed with the server's key
-  (HS256), come from issuer `opencanard`, name the user in `sub` and carry an `exp` that has not passed. The call
-  runs as the user in `sub`.
+  Every call that succeeds with `Basic` credentials gets `Authorization: Bearer <JWT>` back in its response
+  headers, and the client may send that instead from then on. This is how Flight SQL clients (ADBC, the Flight SQL
+  JDBC driver) work: they log in once with `Basic` and continue with the token.
+- **`Bearer <JWT>`** — the token from a `Basic` call above, or the one returned by the REST `POST /api/login`: they
+  are the same kind of token. It must be signed with the server's key (HS256), come from issuer `opencanard`, name
+  the user in `sub` and carry an `exp` that has not passed (`jwt.expiry.minutes`, default 60). The call runs as the
+  user in `sub`.
+
+The tokens are signed, not kept in memory (#28): they survive a restart, and several servers behind a load balancer
+accept each other's tokens when they share the [signing key](#jwt-signing-key). When more than half of a token's
+lifetime has passed, the answer to a call carries a fresh token, which Flight SQL clients pick up, so a connection
+that keeps working does not expire. A token is refused once the user's password is changed or reset, or the user is
+[signed out everywhere](#signing-out-everywhere).
 
 Everything else is rejected with `UNAUTHENTICATED`: no header, another scheme, malformed `Basic` credentials, a
-wrong password or unknown user (same message for both), an unknown random token, and a JWT that is forged,
+wrong password or unknown user (same message for both), a random token of a server before 0.2, and a JWT that is forged,
 unsigned (`alg: none`), malformed, expired, without `exp` or `sub`, or from another issuer. Whatever the form, the
 user must still exist when the call is made: deleting a user ends its access at once, including through tokens
 issued earlier. The same port serves both Arrow Flight SQL and OpenCanard's own protocol (see
@@ -399,6 +404,15 @@ See [REST API](rest-api.md) for the endpoints. In short:
 
 See [REST API](rest-api.md#changing-a-password) for the calls.
 
+## Signing out everywhere
+
+`POST /api/me/sign-out-everywhere` ends every session of the signed-in user, and an admin ends another user's with
+`POST /management/users/{username}/sign-out` (#28). Every token issued to the user before the call is refused from
+then on: on the REST API, in the web console and on the Flight port, including the tokens handed out after a
+`Basic` login there. The time is stored in `opencanard_users.tokens_valid_after_ms`. A token issued in the same
+second as the call (like the new one `/api/me/sign-out-everywhere` answers with) stays valid. Changing a role does
+not end the user's sessions: roles are read from the database on every call, so a change applies at once anyway.
+
 ## JWT signing key
 
 The key that signs and verifies the JWTs is the first of these that exists:
@@ -420,7 +434,6 @@ same `OPENCANARD_JWT_SECRET`.
 
 These are tracked here so they are not mistaken for features:
 
-1. Flight bearer tokens are kept in memory; they are not shared between servers and do not survive a restart.
 2. TLS is off by default, and the certificate files are read only at startup (a renewed certificate needs a
    restart). See [TLS](#tls).
 3. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still  
@@ -428,7 +441,5 @@ write files with `COPY ... TO` and DuckDB keeps its access to the file system an
 4. `POST /management/shutdown` only requires an authenticated user, not the `admin` role.
 5. Read-only is opt-in: only users with the privilege [`READ_ONLY`](#privileges) are limited, and even they can still
    write files with `COPY ... TO` and DuckDB keeps its access to the file system and the network (#13).
-6. A password change or reset does not end the random Flight bearer tokens handed out after a Basic login: they
-   stay valid until they expire (an hour without use) or the server restarts (#28). JWTs are refused at once.
 7. Admins are not sandboxed: their queries run on the metadata database with the file system access of the server
    process (#13).

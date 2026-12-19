@@ -23,6 +23,8 @@ not checked against a running instance.
 | `PUT` | `/management/users/{username}/password` | admin | Sets a new password for another user, see [Changing a password](#changing-a-password). |
 | `DELETE` | `/management/users/{username}` | admin | Deletes a user and its database files, see [Deleting a user](#deleting-a-user). |
 | `PUT` | `/api/me/password` | any | Changes your own password, see [Changing a password](#changing-a-password). |
+| `POST` | `/api/me/sign-out-everywhere` | any | Ends every session of yours; answers `{"token"}`, a new token for this session. See [Signing out everywhere](authentication.md#signing-out-everywhere). |
+| `POST` | `/management/users/{username}/sign-out` | admin | Ends every session of a user: its tokens stop working on the REST API and the Flight port. |
 | `GET` | `/management/roles` | admin | Lists roles: `name`, `description`, `users` (how many have it), `privileges`, `builtIn`. |
 | `POST` | `/management/roles` | admin | Creates a role, see [Roles](#roles). |
 | `PUT` | `/management/roles/{name}` | admin | Changes the description and the name of a role. |

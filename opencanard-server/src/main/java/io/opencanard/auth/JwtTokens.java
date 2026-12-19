@@ -202,8 +202,26 @@ public final class JwtTokens {
 	}
 
 	/**
+	 * Whether a token of {@code user} must be refused because it was issued before the user's last password change or
+	 * reset, or before the user signed out everywhere (#28). Same second rule as
+	 * {@link #issuedBeforePasswordChange}.
+	 */
+	public static boolean isRevoked(Long issuedAtMs, io.opencanard.user.User user) {
+		return issuedBeforePasswordChange(issuedAtMs, user.getTokensRevokedBeforeMs());
+	}
+
+	/**
+	 * Whether a valid token should be replaced by a fresh one in the answer: when more than half of its lifetime has
+	 * passed. Flight clients (ADBC, the Flight SQL JDBC driver) take the {@code Authorization} header of every answer,
+	 * so a connection that keeps working never sees its token expire (#28).
+	 */
+	public static boolean needsRefresh(Long issuedAtMs) {
+		return issuedAtMs == null || System.currentTimeMillis() - issuedAtMs > lifetimeMs / 2;
+	}
+
+	/**
 	 * Whether a bearer value has the shape of a JWT (three dot-separated parts). The random tokens the Flight server
-	 * hands out after a Basic login never contain a dot.
+	 * handed out after a Basic login before #28 never contain a dot.
 	 */
 	public static boolean looksLikeJwt(String token) {
 		if (token == null) {
