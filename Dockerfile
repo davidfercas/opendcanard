@@ -30,7 +30,7 @@ RUN apt-get update \
 # ---- Runtime stage ---------------------------------------------------------
 # A glibc-based image is required: DuckDB and Arrow ship native libraries
 # that do not work on Alpine (musl).
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:25-jre
 
 # curl: the HEALTHCHECK below speaks HTTPS when tls.enabled=true
 # upgrade: security fixes published after the base image was built (the Trivy scan in CI checks this)
