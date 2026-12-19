@@ -51,6 +51,8 @@ installation directory themselves.
 | `query.timeout.seconds` | `0` (no limit) | Queries that run longer are cancelled. |
 | `query.max.per.user` | `0` (no limit) | Most queries one user may run at the same time. |
 | `query.max.total` | `0` (no limit) | Most queries all users together may run at the same time. |
+| `query.max.result.rows` | `0` (no limit) | Most rows one Arrow Flight or Flight SQL result may send. |
+| `query.max.result.mb` | `0` (no limit) | Most megabytes of Arrow data one Arrow Flight or Flight SQL result may send. |
 | `tpch.max.scale.factor` | `10` | Largest scale factor users may pick in **Options › TPCH Generator** (scale factor 1 is about 250 MB). `0` turns the generator off. |
 
 Logging is configured in `conf/log4j2.xml`. Configuration files of earlier versions may still contain `log.level`
@@ -119,6 +121,8 @@ users in the web console (**Administration › DuckDB settings**) or with
 | `query_timeout_seconds` | each query (console, Arrow Flight, Flight SQL) | no limit |
 | `max_queries_per_user` | each user | no limit |
 | `max_queries_total` | the whole server | no limit |
+| `max_result_rows` | each Arrow Flight / Flight SQL result | no limit |
+| `max_result_mb` | each Arrow Flight / Flight SQL result | no limit |
 | `tpch_max_scale_factor` | each generation of Options › TPCH Generator | 10 |
 
 - **Where a value comes from**: the value set from the console (stored in the table `opencanard_settings` of the
@@ -137,8 +141,12 @@ users in the web console (**Administration › DuckDB settings**) or with
   longer than the time limit of N seconds set by an administrator."* (SQLSTATE `57014`; Flight status `CANCELLED`).
   A query over the concurrency limits is refused before it starts: HTTP `429` in the console API,
   `RESOURCE_EXHAUSTED` over Arrow Flight and Flight SQL.
-- **Not covered yet** (issue #27): a maximum number of rows or bytes per Arrow Flight result. The web console already
-  stops at its row limit.
+- **Result size** (#27): an Arrow Flight or Flight SQL result is counted batch by batch as it is sent. The batch that
+  would take it over `max_result_rows` or `max_result_mb` is not sent; the client gets `RESOURCE_EXHAUSTED` with
+  *"The result has more than N rows, the most an administrator allows per result. Add a LIMIT or a filter to the
+  query."* (or the size equivalent), after the rows already received. The web console keeps its own row limit.
+  Statements that change data (`INSERT`, `COPY ... TO`, ...) are not affected. Arrow buffers of Arrow Flight results
+  come from the server's allocator, so they also count against `arrow.memory.mb`.
 - Users cannot change these settings with `SET`: the sandbox locks the configuration of their database. Admins, on
   the metadata database, can.
 

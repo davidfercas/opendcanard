@@ -7,6 +7,7 @@ import org.apache.arrow.flight.CallStatus;
 import org.apache.arrow.flight.FlightProducer;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
+import org.apache.arrow.vector.FieldVector;
 import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.ipc.ArrowReader;
 import org.apache.arrow.vector.ipc.ArrowStreamReader;
@@ -14,6 +15,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.duckdb.DuckDBResultSet;
 
+import io.opencanard.query.QueryLimitException;
 import io.opencanard.query.RunningQueries;
 
 import java.io.InputStream;
@@ -172,14 +174,29 @@ public final class DuckDBArrowUtil {
 	 */
 	public static void streamQuery(Connection conn, String sql, FlightProducer.ServerStreamListener listener,
 			RunningQueries.Query query) throws Exception {
+		BufferAllocator allocator = new RootAllocator();
+		try {
+			streamQuery(conn, sql, listener, query, allocator);
+		} finally {
+			closeAllocator(allocator);
+		}
+	}
+
+	/**
+	 * Streams the rows of {@code sql} to the client, with Arrow buffers taken from a child of {@code parent} (the
+	 * server's allocator, bounded by {@code arrow.memory.mb}) and released when the result is done. Cancellable through
+	 * {@code query} (may be null), which also counts the batches against the result limits set by an admin (#27): a
+	 * result over a limit ends with {@code RESOURCE_EXHAUSTED} instead of its next batch.
+	 */
+	public static void streamQuery(Connection conn, String sql, FlightProducer.ServerStreamListener listener,
+			RunningQueries.Query query, BufferAllocator parent) throws Exception {
 
 		try (Statement stmt = conn.createStatement()) {
 			if (query != null) {
 				query.attach(stmt);
 			}
+			BufferAllocator allocator = parent.newChildAllocator("flight-result", 0, parent.getLimit());
 			try (DuckDBResultSet rs = executeQuery(stmt, sql, query)) {
-				// This is the "magic" method that uses the loaded 'arrow' extension
-				BufferAllocator allocator = new RootAllocator();
 				try (ArrowReader reader = (ArrowReader) rs.arrowExportStream(allocator, 1024)) {
 					VectorSchemaRoot root = reader.getVectorSchemaRoot();
 					listener.start(root);
@@ -187,6 +204,9 @@ public final class DuckDBArrowUtil {
 					while (!listener.isCancelled() && reader.loadNextBatch()) {
 						// Only send if batch has rows
 						if (root.getRowCount() > 0) {
+							if (query != null) {
+								query.beforeSending(root.getRowCount(), batchBytes(root));
+							}
 							listener.putNext();
 						}
 					}
@@ -194,6 +214,8 @@ public final class DuckDBArrowUtil {
 					if (!listener.isCancelled()) {
 						listener.completed();
 					}
+				} catch (QueryLimitException e) {
+					listener.error(CallStatus.RESOURCE_EXHAUSTED.withDescription(e.getMessage()).toRuntimeException());
 				} catch (Exception e) {
 					if (query != null && query.isCancelled()) {
 						logger.info("[flight-sql] query {} cancelled by '{}' while streaming", query.getId(),
@@ -210,8 +232,30 @@ public final class DuckDBArrowUtil {
 				if (query != null) {
 					query.detach(stmt);
 				}
+				closeAllocator(allocator);
 			}
 		}
+	}
+
+	/**
+	 * Closes the allocator of a result. gRPC may still hold the last batch for a moment after the stream ends; that
+	 * memory is then released when gRPC is done with it, and the early close is only logged.
+	 */
+	private static void closeAllocator(BufferAllocator allocator) {
+		try {
+			allocator.close();
+		} catch (IllegalStateException e) {
+			logger.debug("[flight] result allocator closed with memory still in use: {}", e.getMessage());
+		}
+	}
+
+	/** The size of the Arrow buffers of the current batch, as counted against the result size limit (#27). */
+	public static long batchBytes(VectorSchemaRoot root) {
+		long bytes = 0;
+		for (FieldVector vector : root.getFieldVectors()) {
+			bytes += vector.getBufferSize();
+		}
+		return bytes;
 	}
 
 	// Cast the result set to DuckDBResultSet to access native Arrow methods

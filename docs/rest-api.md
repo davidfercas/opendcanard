@@ -183,8 +183,8 @@ curl -s -X PUT    http://localhost:8084/management/roles/analyst/privileges/READ
 
 ### Server settings
 
-Resource limits for every user: DuckDB memory, threads and temporary directory of each database, the query timeout
-and the number of queries that may run at once. See [Resource limits](configuration.md#resource-limits).
+Resource limits for every user: DuckDB memory, threads and temporary directory of each database, the query timeout,
+the number of queries that may run at once and the size of an Arrow Flight result. See [Resource limits](configuration.md#resource-limits).
 
 ```bash
 curl -s http://localhost:8084/management/settings -u admin:change-me

@@ -532,3 +532,23 @@ def test_s3_storages_stay_reachable_and_other_buckets_do_not():
             conn.close()
     finally:
         rest("DELETE", "/management/users/" + user[0], auth=ADMIN)
+
+
+# ---------- result size limits (#27) ----------
+
+def test_results_over_the_row_limit_are_stopped():
+    rest("PUT", "/management/settings", {"values": {"max_result_rows": 1000}}, auth=ADMIN)
+    try:
+        # Flight SQL (ADBC): a small result still works, a large one ends with a clear error
+        with connect(ALICE) as conn:
+            assert query(conn, "SELECT * FROM range(500)").num_rows == 500
+            with pytest.raises(Exception, match="the most an administrator allows per result"):
+                query(conn, "SELECT * FROM range(100000)")
+        # OpenCanard's own protocol
+        assert run(basic(ALICE), b"SELECT * FROM range(500)").num_rows == 500
+        # pyarrow reports RESOURCE_EXHAUSTED during a DoGet as ArrowInvalid, not as a FlightError
+        with pytest.raises(Exception, match="the most an administrator allows per result"):
+            run(basic(ALICE), b"SELECT * FROM range(100000)")
+    finally:
+        rest("PUT", "/management/settings", {"values": {"max_result_rows": ""}}, auth=ADMIN)
+    assert run(basic(ALICE), b"SELECT * FROM range(100000)").num_rows == 100000
