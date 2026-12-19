@@ -77,7 +77,7 @@ public class RestRoutes {
 
 	/** Writes a change made through the REST API to the audit log: not reads, queries or sign-ins. */
 	static void auditChange(io.javalin.http.Context ctx) {
-		String method = ctx.method().name();
+		String method = ctx.req().getMethod();
 		if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS")) {
 			return;
 		}
