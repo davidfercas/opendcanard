@@ -42,15 +42,18 @@ public class RestApiServer implements AutoCloseable {
 	 * @param host interface to listen on ({@code opencanard.rest.host}, else {@code opencanard.host}); {@code null}
 	 *             or {@code 0.0.0.0} listens on all of them
 	 * @param tls  certificate and key for HTTPS (#10), or {@code null} for plain HTTP
+	 * @param loginLimiter brute-force protection shared with the Flight port (#26)
+	 * @param trustForwardedFor take the client address from {@code X-Forwarded-For} (behind a reverse proxy)
 	 */
 	public RestApiServer(Connection duckdb, Connection metadatadb, UserService userService, UserConnections userConnections,
 			StorageService storageService, RunningQueries runningQueries, ServerSettings settings,  String host, int port,
-			TlsSettings tls) {
+			TlsSettings tls, io.opencanard.auth.LoginLimiter loginLimiter, boolean trustForwardedFor) {
 		this.host = host == null || host.isBlank() ? "0.0.0.0" : host.trim();
 		this.port = port;
 		this.https = tls != null;
 
-		OpenCanardApiController controller = new OpenCanardApiController(duckdb, metadatadb, userService);
+		OpenCanardApiController controller = new OpenCanardApiController(duckdb, metadatadb, userService,
+				loginLimiter, trustForwardedFor);
 		RestRoutes routes = new RestRoutes(controller, new ConsoleController(userConnections, runningQueries,
 				io.opencanard.conf.Config.getInt("console.history.size", ConsoleController.DEFAULT_HISTORY_SIZE)),
 				new StorageController(storageService, userConnections), new AdminController(metadatadb, userService),

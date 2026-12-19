@@ -20,6 +20,15 @@ before 1.0.0, a minor version may break compatibility.
   or reset ends every JWT issued to that user before it (REST, web console and Flight). The metadata column
   `opencanard_users.password_changed_ms` is added at the first start.
 
+- Brute-force protection (#26): failed sign-ins on `POST /api/login`, `Basic` on `/management/*` and `/api/*`, and
+  `Basic` on the Flight port are counted per username and per client address; after `auth.max.failures` (5) or
+  `auth.max.failures.per.address` (20) failures the username or address is locked for `auth.lockout.minutes` (15).
+  REST answers `429` with `Retry-After`; Flight answers `UNAUTHENTICATED`. Failed and refused sign-ins are logged with
+  the user and address. An unknown user and a wrong password get the same answer in about the same time.
+  `auth.trust.forwarded.for=true` reads the client address from `X-Forwarded-For` behind a reverse proxy.
+- Password policy (#26): new passwords need at least `password.min.length` characters (8) and must not be the
+  bootstrap `admin.password` or a documented example password. **Upgrade note:** existing passwords keep working.
+
 ### Web console
 - **Options › Preferences** (#45): a pop-up to change your password and pick the appearance (*Light*, *Dark* or
   *Same as system*). **Administration › Users** has a **Password** button to reset another user's password.

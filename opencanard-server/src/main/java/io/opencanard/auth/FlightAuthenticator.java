@@ -33,6 +33,7 @@ import io.opencanard.user.UserRepository;
  * {@code UNAUTHENTICATED}. Whatever the scheme, the user must still exist when the call is made: a user deleted after
  * signing in loses access at once, also through tokens issued before. A JWT issued before the user's last password
  * change or reset is refused too; the random tokens of a Basic login stay valid until they expire (#28).
+ * Basic sign-ins go through the {@link LoginLimiter} (#26).
  */
 public class FlightAuthenticator implements CallHeaderAuthenticator {
 
@@ -42,9 +43,9 @@ public class FlightAuthenticator implements CallHeaderAuthenticator {
 	private final CallHeaderAuthenticator basicAndIssuedTokens;
 	private final UserRepository users = new UserRepository();
 
-	public FlightAuthenticator(Connection metadatadb) {
+	public FlightAuthenticator(Connection metadatadb, LoginLimiter limiter) {
 		this.metadatadb = metadatadb;
-		this.basicAndIssuedTokens = new GeneratedBearerTokenAuthenticator(new OpenCanardAuthenticator(metadatadb),
+		this.basicAndIssuedTokens = new GeneratedBearerTokenAuthenticator(new OpenCanardAuthenticator(metadatadb, limiter),
 				CacheBuilder.newBuilder().expireAfterAccess(60, TimeUnit.MINUTES).maximumSize(100_000));
 	}
 

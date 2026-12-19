@@ -11,8 +11,10 @@ import java.util.Map;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-
+import io.javalin.http.Context;
+import io.javalin.http.HttpResponseException;
+import io.opencanard.auth.LoginLimiter;
+import io.opencanard.auth.Passwords;
 import io.opencanard.user.User;
 import io.opencanard.user.UserRepository;
 import io.opencanard.user.UserService;
@@ -26,14 +28,23 @@ public class OpenCanardApiController {
 	private final Connection metadatadb;
 	private final Connection duckdb;
 	private final UserService userService;
-	
-	// Shared with AuthMiddleware, which verifies the tokens issued by handleLogin
-	
+	// Brute-force protection shared with the Flight port (#26)
+	private final LoginLimiter limiter;
+	// Behind a reverse proxy: take the client address from X-Forwarded-For (auth.trust.forwarded.for)
+	private final boolean trustForwardedFor;
+
 	public OpenCanardApiController(Connection duckdb, Connection metadatadb, UserService userService) {
+		this(duckdb, metadatadb, userService, LoginLimiter.disabled(), false);
+	}
+
+	public OpenCanardApiController(Connection duckdb, Connection metadatadb, UserService userService,
+			LoginLimiter limiter, boolean trustForwardedFor) {
 		super();
 		this.metadatadb = metadatadb;
 		this.duckdb = duckdb;
 		this.userService = userService;
+		this.limiter = limiter;
+		this.trustForwardedFor = trustForwardedFor;
 	}
 
 
@@ -183,14 +194,16 @@ public class OpenCanardApiController {
 		            description = "JWT token",
 		            content = @io.javalin.openapi.OpenApiContent(from = LoginResponse.class)  // <-- clase propia
 		        ),
-		        @io.javalin.openapi.OpenApiResponse(status = "401", description = "Invalid credentials")
+		        @io.javalin.openapi.OpenApiResponse(status = "401", description = "Invalid credentials"),
+		        @io.javalin.openapi.OpenApiResponse(status = "429",
+		            description = "Too many failed sign-ins for this user or address; see the Retry-After header")
 		    }
 		)
 	public void handleLogin(io.javalin.http.Context ctx){
         Map<String, String> body = ctx.bodyAsClass(Map.class);
         String username = body.get("username");
         String password = body.get("password");
-        User user = authenticateUser(username, password);
+        User user = authenticateUser(ctx, username, password);
        
         if (user != null) {
             // Generate the token
@@ -202,28 +215,46 @@ public class OpenCanardApiController {
         
 	}
 	
-	public User authenticateUser(String username, String password) {
-
-		// Decode and verify credentials...
-		BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
-
-		UserRepository userRepository = new UserRepository();
-		
+	/**
+	 * Checks a username and password from a REST call (login or Basic credentials) through the {@link LoginLimiter}.
+	 *
+	 * @return the user, or {@code null} for a wrong password or an unknown user (same answer, about the same time)
+	 * @throws HttpResponseException 429 with a {@code Retry-After} header when the username or the client address is
+	 *                               locked after too many failures
+	 */
+	public User authenticateUser(Context ctx, String username, String password) {
+		String address = clientAddress(ctx);
 		try {
-			User user = userRepository.getUser(this.metadatadb, username);
-			if (user == null || password == null) {
-				return null;
-			}
-			if (encoder.matches(password, user.getPasswordHash())) {
-				return user;
-			}
-			return null;
-			
+			limiter.check(username, address);
+		} catch (LoginLimiter.LockedOutException e) {
+			limiter.refused(username, address, "REST");
+			ctx.header("Retry-After", Long.toString(e.retryAfterSeconds()));
+			throw new HttpResponseException(429, e.getMessage());
+		}
+		User user = null;
+		try {
+			user = username == null ? null : new UserRepository().getUser(this.metadatadb, username);
 		} catch (Exception e) {
-			logger.error(e);
+			logger.error("Cannot read user '{}'", username, e);
 			return null;
 		}
-				
+		if (!Passwords.matches(user, password)) {
+			limiter.failed(username, address, "REST");
+			return null;
+		}
+		limiter.succeeded(username);
+		return user;
+	}
+
+	/** The client's IP address: the first X-Forwarded-For entry when auth.trust.forwarded.for is on. */
+	String clientAddress(Context ctx) {
+		if (trustForwardedFor) {
+			String forwarded = ctx.header("X-Forwarded-For");
+			if (forwarded != null && !forwarded.isBlank()) {
+				return forwarded.split(",", 2)[0].trim();
+			}
+		}
+		return ctx.ip();
 	}
 
 }

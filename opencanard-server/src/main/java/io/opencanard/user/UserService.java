@@ -33,6 +33,8 @@ public class UserService {
 	public static final String DEFAULT_ROLE = RoleService.USER;
 	/** BCrypt only uses the first 72 bytes of a password. */
 	private static final int MAX_PASSWORD_BYTES = 72;
+	/** Shortest password accepted when {@code password.min.length} is not set (#26). */
+	public static final int DEFAULT_MIN_PASSWORD_LENGTH = 8;
 
 	private final Connection metadatadb;
 	private final UserDatabases userDatabases;
@@ -40,12 +42,34 @@ public class UserService {
 	private final UserRepository userRepository = new UserRepository();
 	private final RoleRepository roleRepository = new RoleRepository();
 	private final DatabaseRegistry databaseRegistry = new DatabaseRegistry();
+	private volatile int minPasswordLength = DEFAULT_MIN_PASSWORD_LENGTH;
+	private volatile java.util.Set<String> refusedPasswords = java.util.Set.of();
 
 	/** @param protectedAdmin the built-in admin user ({@code admin.user}), which cannot be deleted */
 	public UserService(Connection metadatadb, UserDatabases userDatabases, String protectedAdmin) {
 		this.metadatadb = metadatadb;
 		this.userDatabases = userDatabases;
 		this.protectedAdmin = protectedAdmin;
+	}
+
+	/**
+	 * The password policy for passwords set through the console or the API (#26). Passwords already stored are not
+	 * checked again.
+	 *
+	 * @param minLength shortest password, in characters (at least 1)
+	 * @param refused   passwords never accepted, such as the bootstrap {@code admin.password}; null entries ignored
+	 */
+	public void setPasswordPolicy(int minLength, java.util.Collection<String> refused) {
+		this.minPasswordLength = Math.max(1, minLength);
+		java.util.Set<String> set = new java.util.HashSet<>();
+		if (refused != null) {
+			for (String p : refused) {
+				if (p != null && !p.isEmpty()) {
+					set.add(p);
+				}
+			}
+		}
+		this.refusedPasswords = java.util.Set.copyOf(set);
 	}
 
 	/** The built-in admin user, which cannot be deleted nor lose the admin role. */
@@ -282,13 +306,24 @@ public class UserService {
 		logger.info("[user-password] '{}' reset the password of '{}'", requestedBy, username);
 	}
 
-	/** The rules for every new password: not empty and at most {@value #MAX_PASSWORD_BYTES} bytes (BCrypt). */
-	private static void validatePassword(String password) {
+	/**
+	 * The rules for every new password: at least {@link #setPasswordPolicy minLength} characters, at most
+	 * {@value #MAX_PASSWORD_BYTES} bytes (BCrypt), and none of the refused ones (the bootstrap admin password).
+	 */
+	void validatePassword(String password) {
 		if (password == null || password.isEmpty()) {
 			throw new IllegalArgumentException("Password must not be empty");
 		}
+		int length = password.codePointCount(0, password.length());
+		if (length < minPasswordLength) {
+			throw new IllegalArgumentException("Password must be at least " + minPasswordLength + " characters long");
+		}
 		if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
 			throw new IllegalArgumentException("Password must be at most " + MAX_PASSWORD_BYTES + " bytes");
+		}
+		if (refusedPasswords.contains(password)) {
+			throw new IllegalArgumentException(
+					"This password is not allowed: it is a default or the initial admin password. Choose another one");
 		}
 	}
 
