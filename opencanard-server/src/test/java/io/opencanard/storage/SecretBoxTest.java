@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,9 +31,11 @@ class SecretBoxTest {
 		SecretBox other = new SecretBox("another passphrase".getBytes(StandardCharsets.UTF_8));
 		assertThrows(IllegalStateException.class, () -> other.decrypt(stored, "alice/minio"));
 		assertThrows(IllegalStateException.class, () -> box.decrypt(stored, "bob/minio"), "bound to its context");
-		char[] chars = stored.toCharArray();
-		chars[chars.length - 3] = chars[chars.length - 3] == 'A' ? 'B' : 'A';
-		assertThrows(IllegalStateException.class, () -> box.decrypt(new String(chars), "alice/minio"));
+		// flip one bit of the decoded bytes: editing a Base64 character can land on padding bits the decoder ignores
+		byte[] raw = Base64.getDecoder().decode(stored.substring("v1:".length()));
+		raw[raw.length - 1] ^= 1;
+		String altered = "v1:" + Base64.getEncoder().encodeToString(raw);
+		assertThrows(IllegalStateException.class, () -> box.decrypt(altered, "alice/minio"));
 		assertThrows(IllegalStateException.class, () -> box.decrypt("plain", "alice/minio"));
 		assertThrows(IllegalStateException.class, () -> box.decrypt(null, "alice/minio"));
 	}
