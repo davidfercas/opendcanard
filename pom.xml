@@ -32,7 +32,7 @@
 		<log4j.version>2.25.5</log4j.version>
 		<javalin.version>7.3.0</javalin.version>
 		<jetty.version>12.1.16</jetty.version>
-		<netty.version>4.1.142.Final</netty.version>
+		<netty.version>4.2.22.Final</netty.version>
 		<junit.version>5.11.4</junit.version>
 		<jacoco.version>0.8.12</jacoco.version>
 	</properties>
