@@ -1,5 +1,5 @@
 # Python clients for the Flight SQL integration tests (run.sh). Pinned; Dependabot keeps them current.
 adbc-driver-flightsql==1.13.0
 adbc-driver-manager==1.13.0
-pyarrow==26.0.1
+pyarrow==27.0.0
 pytest==9.2.0
