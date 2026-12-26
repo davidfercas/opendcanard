@@ -29,7 +29,7 @@
 		<java.version>17</java.version>
 		<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 		<arrow.version>18.3.0</arrow.version>
-		<log4j.version>2.25.5</log4j.version>
+		<log4j.version>2.26.1</log4j.version>
 		<javalin.version>7.3.0</javalin.version>
 		<jetty.version>12.1.16</jetty.version>
 		<netty.version>4.1.142.Final</netty.version>
