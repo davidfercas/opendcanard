@@ -23,7 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 class DuckDBSandboxTest {
 
 	private static String quoted(Path p) {
-		return "'" + p.toAbsolutePath().toString().replace("'", "''") + "'";
+		// forward slashes, as DuckDBSandbox writes them in allowed_directories (DuckDB accepts them on Windows too)
+		return "'" + p.toAbsolutePath().toString().replace('\\', '/').replace("'", "''") + "'";
 	}
 
 	@Test
@@ -62,7 +63,7 @@ class DuckDBSandboxTest {
 		Files.writeString(shared.resolve("data.csv"), "a,b\n1,2\n");
 		DuckDBSandbox sandbox = new DuckDBSandbox(List.of(shared.toString()));
 		List<String> allowed = sandbox.allowedDirectories(List.of());
-		assertEquals(List.of(shared.toString() + "/"), allowed);
+		assertEquals(List.of(shared.toString().replace('\\', '/') + "/"), allowed);
 		try (Connection c = DriverManager.getConnection("jdbc:duckdb:" + dir.resolve("user.duckdb"))) {
 			sandbox.apply(c, allowed);
 			try (Statement st = c.createStatement();
